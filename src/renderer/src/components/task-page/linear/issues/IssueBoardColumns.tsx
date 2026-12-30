@@ -18,6 +18,8 @@ import { LinearStateCell } from './task-page-linear-state-cell'
 import { LinearIssueDueDate } from './linear-issue-due-date'
 import { RelativeTimeLabel } from '@/components/relative-time-label'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
+import { TaskPageHerdrBadge } from '@/task-stages/TaskPageHerdrBadge'
+import { linearIssueHerdrInput } from '@/task-stages/task-page-herdr-model'
 
 export type TaskPageLinearIssueBoardColumnsGroups = Pick<
   TaskPageGroups,
@@ -179,6 +181,7 @@ const LinearIssueCardContent = memo(function LinearIssueCardContent({
           <h3 className="mt-1 line-clamp-2 text-[13px] font-medium leading-snug text-foreground">
             {issue.title}
           </h3>
+          <TaskPageHerdrBadge item={linearIssueHerdrInput(issue)} />
         </div>
         {/* The arrow hangs into the space beside the title, so titles wrap as they did. */}
         <div className={cn('flex shrink-0 items-center gap-1', hasReachableBot && '-ml-4')}>

@@ -41,6 +41,7 @@ import { useTaskPageJiraListEffects } from './jira/listing/use-task-page-jira-li
 import { useTaskPageComposerActions } from './use-task-page-composer-actions'
 import type { TaskPageGroups } from './task-page-groups'
 import { TaskPageSurface } from './Surface'
+import { useTaskPageHerdr } from '@/task-stages/use-task-page-herdr'
 
 function useTaskPageGroups(): TaskPageGroups {
   const { taskPage, repoCatalog, providerStatus } = useTaskPageStoreBindings()
@@ -386,5 +387,6 @@ function useTaskPageGroups(): TaskPageGroups {
 }
 
 export default function TaskPage(): React.JSX.Element {
+  useTaskPageHerdr()
   return <TaskPageSurface groups={useTaskPageGroups()} />
 }

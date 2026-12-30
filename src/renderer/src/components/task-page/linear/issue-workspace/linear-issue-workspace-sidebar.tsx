@@ -12,6 +12,8 @@ import type { LinearComment, LinearIssue } from '../../../../../../shared/linear
 import type { TaskSourceContext } from '../../../../../../shared/work-items/task-source-context'
 import { copyLinearIssueText } from './linear-issue-clipboard'
 import { LinearIssueProjectSelector } from './linear-issue-project-selector'
+import { TaskPageHerdrSection } from '@/task-stages/TaskPageHerdrSection'
+import { linearIssueHerdrInput } from '@/task-stages/task-page-herdr-model'
 
 function LinearIssueWorkspaceAttachmentCard({
   label,
@@ -150,6 +152,7 @@ export function LinearIssueWorkspaceSidebar({
         label={attachedWorkspaceLabel}
         onOpen={onOpenAttachedWorkspace}
       />
+      <TaskPageHerdrSection item={linearIssueHerdrInput(issue)} />
       <LinearIssueActionsCard issue={issue} comments={comments} />
     </aside>
   )

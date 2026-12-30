@@ -21,6 +21,8 @@ import { Button } from '@/components/ui/button'
 import { Collapse } from '@/components/ui/collapse'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import { avatarInitialFor } from '../../../../../../shared/text/avatar-initial'
+import { TaskPageHerdrBadge } from '@/task-stages/TaskPageHerdrBadge'
+import { linearIssueHerdrInput } from '@/task-stages/task-page-herdr-model'
 
 export function TaskPageLinearIssueTable({
   groups
@@ -214,6 +216,7 @@ const LinearIssueRow = memo(function LinearIssueRow({
             <h3 className="min-w-0 truncate text-[13px] font-medium text-foreground">
               {issue.title}
             </h3>
+            <TaskPageHerdrBadge item={linearIssueHerdrInput(issue)} />
           </div>
           <LinearIssueDueDate dueDate={issue.dueDate} stateType={issue.state.type} />
         </div>

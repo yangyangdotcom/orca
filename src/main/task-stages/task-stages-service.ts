@@ -318,7 +318,8 @@ export class TaskStagesService {
       tasks: [...herdrTasks, ...orcaTasks],
       overrides: this.overrides,
       approvalPhrases: this.config.approvalPhrases,
-      roles: this.config.roles
+      roles: this.config.roles,
+      workItemLinks: this.config.herdr.workItemLinks
     })
   }
 

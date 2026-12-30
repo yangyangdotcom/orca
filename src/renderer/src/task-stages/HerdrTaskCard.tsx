@@ -29,10 +29,17 @@ function initialTab(tabs: HerdrTabSummary[]): string | null {
 }
 
 /** Board card for a Herdr task with no Orca worktree: click to expand live tabs and output. */
-export function HerdrTaskCard({ card }: { card: TaskStageCardModel }): React.JSX.Element {
+export function HerdrTaskCard({
+  card,
+  defaultExpanded = false
+}: {
+  card: TaskStageCardModel
+  /** Open on mount and read the most active tab (Tasks-tab detail pane); the board starts closed. */
+  defaultExpanded?: boolean
+}): React.JSX.Element {
   const t = useTranslate()
   const panelId = useId()
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(defaultExpanded)
   const [selected, setSelected] = useState<string | null>(null)
   const [output, setOutput] = useState<TabOutput | null>(null)
   const [jumpError, setJumpError] = useState<string | null>(null)
@@ -87,12 +94,17 @@ export function HerdrTaskCard({ card }: { card: TaskStageCardModel }): React.JSX
     }
   }
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const terminal = defaultExpanded ? initialTab(tabs) : null
+    if (terminal) {
+      setSelected(terminal)
+      load(terminal)
+    }
+    return () => {
       requestRef.current += 1
-    },
-    []
-  )
+    }
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- Why: the first tab is read once on mount; later picks are the user's.
+  }, [])
 
   const jump = (terminal: string): void => {
     setJumpError(null)

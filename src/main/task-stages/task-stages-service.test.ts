@@ -121,6 +121,26 @@ describe('TaskStagesService', () => {
     expect(offline.hostOnline).toBe(false)
     expect(offline.sessions[0]!.state).toBe('working')
   })
+
+  it('publishes herdr.workItemLinks for the Tasks-tab matcher', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'task-stages-svc-'))
+    roots.push(root)
+    await writeFile(
+      join(root, 'task-stages.json'),
+      JSON.stringify({
+        enabled: true,
+        herdr: { workItemLinks: { 'ZHY-144': 'mayou/144', bad: 3 } }
+      })
+    )
+    const service = new TaskStagesService({
+      profileDir: root,
+      broadcast: () => {},
+      writeFile: () => {}
+    })
+    const snap = await service.getSnapshot()
+    service.stop()
+    expect(snap.workItemLinks).toEqual({ 'ZHY-144': 'mayou/144' })
+  })
 })
 
 describe('hasOpenDecisionForTask', () => {

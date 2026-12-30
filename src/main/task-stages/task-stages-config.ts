@@ -26,6 +26,8 @@ export type TaskStagesHerdrConfig = {
   taskWorktrees: Record<string, string>
   /** "<space>/<tab>" → task key, for game-level tabs such as "lele-client". */
   pins: Record<string, string>
+  /** Tasks-tab work item ("ZHY-144", "repo#12", "pr#12") → Herdr task ("mayou/144" or a full key). */
+  workItemLinks: Record<string, string>
   /** Regular-expression sources matched against the screen tail; empty uses the built-ins. */
   permissionPatterns: string[]
   screenLines: number
@@ -77,6 +79,7 @@ export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
     spaces: [],
     taskWorktrees: {},
     pins: {},
+    workItemLinks: {},
     permissionPatterns: [],
     screenLines: DEFAULT_HC_READ_LINES
   }
@@ -149,6 +152,7 @@ function normalizeHerdr(value: unknown): TaskStagesHerdrConfig {
     spaces: strList(raw.spaces, d.spaces),
     taskWorktrees: strMap(raw.taskWorktrees),
     pins: strMap(raw.pins),
+    workItemLinks: strMap(raw.workItemLinks),
     permissionPatterns: validRegexSources(strList(raw.permissionPatterns, [])),
     screenLines: intInRange(raw.screenLines, 1, 200, d.screenLines)
   }

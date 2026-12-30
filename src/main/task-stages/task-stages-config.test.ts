@@ -17,6 +17,7 @@ describe('normalizeTaskStagesConfig', () => {
     })
     expect(c.herdr.enabled).toBe(false)
     expect(c.herdr.commandPrefix).toEqual([])
+    expect(c.herdr.workItemLinks).toEqual({})
   })
   it('disables on garbage', () => {
     expect(normalizeTaskStagesConfig('nope').enabled).toBe(false)
@@ -43,5 +44,20 @@ describe('normalizeTaskStagesConfig', () => {
   it('drops approval phrases that are not valid regular expressions', () => {
     const c = normalizeTaskStagesConfig({ enabled: true, approvalPhrases: ['ok to push', '(['] })
     expect(c.approvalPhrases).toEqual(['ok to push'])
+  })
+  it('keeps string workItemLinks and drops the rest', () => {
+    const c = normalizeTaskStagesConfig({
+      enabled: true,
+      herdr: {
+        workItemLinks: { 'ZHY-144': 'local/mayou/144', 'mayou_apk-client#12': 'mayou/brade', n: 1 }
+      }
+    })
+    expect(c.herdr.workItemLinks).toEqual({
+      'ZHY-144': 'local/mayou/144',
+      'mayou_apk-client#12': 'mayou/brade'
+    })
+    expect(
+      normalizeTaskStagesConfig({ herdr: { workItemLinks: ['x'] } }).herdr.workItemLinks
+    ).toEqual({})
   })
 })

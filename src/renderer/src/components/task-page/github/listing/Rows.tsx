@@ -55,6 +55,8 @@ import { useBotsEnabled, useHasReachableBot } from '@/lib/bot-catalog'
 import { Button } from '@/components/ui/button'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import { RelativeTimeLabel } from '@/components/relative-time-label'
+import { TaskPageHerdrBadge } from '@/task-stages/TaskPageHerdrBadge'
+import { githubItemHerdrInput } from '@/task-stages/task-page-herdr-model'
 
 type GitHubRowGroups = Pick<
   TaskPageGroups,
@@ -240,6 +242,7 @@ function GitHubTaskRow({
             <TaskPageGitHubWorkItemStateBadge item={item} className="shrink-0 px-1.5 py-0" />
           ) : null}
           <TaskPageGitHubBlockedBadge item={item} />
+          <TaskPageHerdrBadge item={githubItemHerdrInput(item)} />
           {selectedRepos.length > 1 && itemRepo ? (
             // Why: disambiguate rows in the merged multi-repo list; a single-repo view doesn't need it.
             <RepoBadgeLabel

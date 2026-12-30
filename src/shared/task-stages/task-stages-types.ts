@@ -48,6 +48,8 @@ export type TaskStagesSnapshot = {
   approvalPhrases?: string[]
   /** Tab-name suffixes per role, so Orca tabs are classified like Herdr tabs. */
   roles?: { plan: string[]; review: string[]; build: string[] }
+  /** herdr.workItemLinks: Tasks-tab work item → Herdr task, for the Tasks-tab matcher. */
+  workItemLinks?: Record<string, string>
 }
 
 /** A board worktree the renderer asks main to read checklists for. */
