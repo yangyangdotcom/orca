@@ -101,6 +101,8 @@ export type TaskStageCardModel = {
   key: string
   worktreeId: string | null
   game: string
+  /** Herdr machine; null = this computer, undefined = not a Herdr task. */
+  machine?: string | null
   task: string
   tabNames: string[]
   stage: TaskStage
@@ -135,6 +137,7 @@ export function computeTaskStageCard(args: {
     key: task.key,
     worktreeId: task.worktreeId ?? null,
     game: task.game,
+    ...(task.machine !== undefined ? { machine: task.machine } : {}),
     task: task.task,
     tabNames: task.sessions.map((s) => s.name),
     stage: decision.stage,

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { groupHerdrTabsIntoTasks, roleOfTabName, taskStemOfTabName } from './task-stages-roles'
+import {
+  groupHerdrTabsIntoTasks,
+  parseTaskGroupKey,
+  roleOfTabName,
+  taskGroupKey,
+  taskStemOfTabName
+} from './task-stages-roles'
 
 describe('roles', () => {
   it('maps suffixes to roles', () => {
@@ -47,6 +53,75 @@ describe('groupHerdrTabsIntoTasks', () => {
     ])
     expect([...groups.keys()]).toEqual(['jinbaolai/jinbaolai-rules'])
     expect(groups.get('jinbaolai/jinbaolai-rules')?.map((t) => t.terminal)).toEqual(['t1', 't2'])
+  })
+  it('keys remote groups by machine so one space name on two machines does not collide', () => {
+    const groups = groupHerdrTabsIntoTasks([
+      {
+        space: 'cloud_poker_ai',
+        tab: 'cloud_poker_ai-x',
+        terminal: 'laptop/t1',
+        machine: 'laptop'
+      },
+      {
+        space: 'cloud_poker_ai',
+        tab: 'cloud_poker_ai-x-review',
+        terminal: 'laptop/t2',
+        machine: 'laptop'
+      },
+      {
+        space: 'cloud_poker_ai',
+        tab: 'cloud_poker_ai-x',
+        terminal: 'mac-mini/t1',
+        machine: 'mac-mini'
+      },
+      { space: 'cloud_poker_ai', tab: 'cloud_poker_ai-x', terminal: 't9', machine: null },
+      { space: 'cloud_poker_ai', tab: 'cloud_poker_ai-x', terminal: 't8' }
+    ])
+    expect([...groups.keys()]).toEqual([
+      'laptop:cloud_poker_ai/cloud_poker_ai-x',
+      'mac-mini:cloud_poker_ai/cloud_poker_ai-x',
+      'cloud_poker_ai/cloud_poker_ai-x'
+    ])
+    expect(groups.get('cloud_poker_ai/cloud_poker_ai-x')?.map((t) => t.terminal)).toEqual([
+      't9',
+      't8'
+    ])
+  })
+  it('attaches game-level tabs within the same machine only', () => {
+    const groups = groupHerdrTabsIntoTasks([
+      { space: 'lele', tab: 'lele-rules', terminal: 'a/t1', machine: 'a' },
+      { space: 'lele', tab: 'lele-client', terminal: 'a/t2', machine: 'a' },
+      { space: 'lele', tab: 'lele-ui', terminal: 'b/t1', machine: 'b' }
+    ])
+    expect(groups.get('a:lele/lele-rules')?.map((t) => t.terminal)).toEqual(['a/t1', 'a/t2'])
+    expect(groups.get('b:lele/lele-ui')?.map((t) => t.terminal)).toEqual(['b/t1'])
+  })
+  it('pins a remote tab by machine-qualified key, falling back to the plain one', () => {
+    const tabs = [
+      { space: 'lele', tab: 'lele-client', terminal: 'a/t1', machine: 'a' },
+      { space: 'lele', tab: 'lele-ui-plan', terminal: 'a/t2', machine: 'a' }
+    ]
+    expect(
+      groupHerdrTabsIntoTasks(tabs, { 'a:lele/lele-client': 'a:lele/lele-ui' }).get(
+        'a:lele/lele-ui'
+      )
+    ).toHaveLength(2)
+    expect(
+      groupHerdrTabsIntoTasks(tabs, { 'lele/lele-client': 'a:lele/lele-ui' }).get('a:lele/lele-ui')
+    ).toHaveLength(2)
+  })
+  it('parses group keys back into machine, game and stem', () => {
+    expect(parseTaskGroupKey('lele/lele-ui')).toEqual({
+      machine: null,
+      game: 'lele',
+      stem: 'lele-ui'
+    })
+    expect(parseTaskGroupKey('mac-mini:queji/queji-x/y')).toEqual({
+      machine: 'mac-mini',
+      game: 'queji',
+      stem: 'queji-x/y'
+    })
+    expect(taskGroupKey(null, 'lele', 's')).toBe('lele/s')
   })
   it('keeps game-level tabs as their own task when the game has several tasks', () => {
     const groups = groupHerdrTabsIntoTasks([

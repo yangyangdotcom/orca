@@ -1,6 +1,10 @@
 import { readFile, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { groupHerdrTabsIntoTasks, roleOfTabName } from '../../shared/task-stages/task-stages-roles'
+import {
+  groupHerdrTabsIntoTasks,
+  parseTaskGroupKey,
+  roleOfTabName
+} from '../../shared/task-stages/task-stages-roles'
 import {
   isTaskStage,
   type TaskStage,
@@ -329,19 +333,24 @@ export class TaskStagesService {
       }
     }
     const groups = groupHerdrTabsIntoTasks(
-      herdr.terminals.map((t) => ({ space: t.space, tab: t.tab, terminal: t.terminal })),
+      herdr.terminals.map((t) => ({
+        space: t.space,
+        tab: t.tab,
+        terminal: t.terminal,
+        machine: t.machine
+      })),
       this.config.herdr.pins,
       this.config.roles
     )
     const taskCountByGame = new Map<string, number>()
     for (const key of groups.keys()) {
-      const game = key.slice(0, key.indexOf('/'))
-      taskCountByGame.set(game, (taskCountByGame.get(game) ?? 0) + 1)
+      // Counted per machine+space: the key minus its stem.
+      const gameKey = key.slice(0, key.indexOf('/'))
+      taskCountByGame.set(gameKey, (taskCountByGame.get(gameKey) ?? 0) + 1)
     }
     const tasks: TaskStageTaskSnapshot[] = []
     for (const [key, tabs] of groups) {
-      const game = key.slice(0, key.indexOf('/'))
-      const stem = key.slice(key.indexOf('/') + 1)
+      const { machine, game, stem } = parseTaskGroupKey(key)
       const task = taskNameOfStem(game, stem)
       const reads = tabs.map((t) => byTerminal.get(t.terminal)!).filter(Boolean)
       const sessions: TaskStageSession[] = reads.map((read) => ({
@@ -362,6 +371,7 @@ export class TaskStagesService {
       tasks.push({
         key,
         game,
+        machine,
         task,
         worktreePath,
         worktreeId: worktree?.id ?? null,
@@ -372,10 +382,11 @@ export class TaskStagesService {
         openDecisionForBen: await this.readOpenDecision(
           notesArgs,
           [task, stem],
-          taskCountByGame.get(game) === 1
+          taskCountByGame.get(key.slice(0, key.indexOf('/'))) === 1
         ),
         prMerged: false,
-        hostOnline: true
+        // Only this task goes offline when all its terminals sit on an unreachable machine.
+        hostOnline: !(reads.length > 0 && reads.every((r) => r.unreachable))
       })
     }
     for (const t of tasks) {

@@ -24,6 +24,14 @@ export function HerdrTaskCard({ card }: { card: TaskStageCardModel }): React.JSX
         <span className="min-w-0 truncate text-[12px] font-medium text-foreground">
           {card.task}
         </span>
+        {card.machine !== undefined ? (
+          <span
+            data-task-stages-machine={card.machine ?? ''}
+            className="shrink-0 rounded border border-worktree-sidebar-border px-1 text-3xs text-muted-foreground"
+          >
+            {card.machine ?? t('taskStages.herdrCard.localMachine', 'local')}
+          </span>
+        ) : null}
         <span className="ml-auto shrink-0">
           <TaskStageFlagBadge flag={card.flag} override={null} floating={false} />
         </span>

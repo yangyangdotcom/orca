@@ -123,6 +123,8 @@ Claude's own todo list is **not** used as a fallback yet (see the report's "left
 
 ## 5. Herdr bridge
 
+**Several machines.** Each terminal keeps its Herdr `machine` (`null` = this computer), and cards show it as a small pill (`local`, `mac-mini`, …). Task keys on this computer stay `"<space>/<stem>"`; tasks on another machine are `"<machine>:<space>/<stem>"` (e.g. `mac-mini:cloud_poker_ai/lele-ui`), so the same space name on two machines gives two tasks. Use those keys in `taskWorktrees` and, for pins, `"<machine>:<space>/<tab>"` (the plain `"<space>/<tab>"` still works). A machine is unreachable when `ls` marks its space (`unreachable`/`offline: true`, `reachable`/`online: false` or a `status` of `unreachable`/`offline`/`disconnected`; this marker is an assumption, no sample has it) or when every `hc get` on it fails. Its terminals are kept and flagged, its tasks show the offline flag, and other machines are unaffected; the host stays online.
+
 Main polls Herdr read-only. The only commands it can run are `herdr-app ls`, `hc get <terminal> --json` and `hc read <terminal> --lines <N>`; `src/main/task-stages/herdr-commands.ts` builds exactly these and refuses anything else (`send`, `--force`, other verbs, odd terminal ids) before spawning. Nothing is ever typed into Herdr.
 
 Each Herdr task becomes a card. If a session's working folder (`foreground.cwd`, else `cwd`) is inside an Orca worktree, or `herdr.taskWorktrees` maps the task to one, the task drives that worktree's card. Otherwise it gets a read-only **Herdr card** in the lane of its stage (dashed border, no drag, selection or menu). Closed tabs keep their card for 15 minutes.

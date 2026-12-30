@@ -18,9 +18,11 @@ export type TaskStageSession = {
 }
 
 export type TaskStageTaskSnapshot = {
-  /** "<game>/<task>" for Herdr, or the worktree id for Orca-only cards. */
+  /** "<game>/<task>" for Herdr ("<machine>:" prefixed off this computer), or the worktree id for Orca-only cards. */
   key: string
   game: string
+  /** Herdr machine of a Herdr task; null = this computer, absent for Orca-only cards. */
+  machine?: string | null
   task: string
   worktreePath: string | null
   /** Orca worktree this task was matched to by path, if any. */

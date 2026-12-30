@@ -96,6 +96,10 @@ export type HerdrTerminal = {
   terminal: string
   app: string | null
   status: string | null
+  /** Herdr machine this terminal's space lives on; null = this computer. */
+  machine: string | null
+  /** True only when `ls` itself marks the space/machine unreachable (never inferred here). */
+  unreachable?: boolean
 }
 
 export type HerdrTerminalDetail = {
@@ -167,6 +171,20 @@ export function findHerdrSpaces(docs: readonly unknown[]): unknown[] | null {
   return null
 }
 
+/** Assumed (no sample marks it yet): a space carries one of these when its machine is down. */
+function spaceMarkedUnreachable(space: Raw): boolean {
+  const status = optStr(space.status)?.toLowerCase()
+  return (
+    space.unreachable === true ||
+    space.offline === true ||
+    space.reachable === false ||
+    space.online === false ||
+    status === 'unreachable' ||
+    status === 'offline' ||
+    status === 'disconnected'
+  )
+}
+
 /**
  * `herdr-app ls`: { spaces: [{ name, machine, tabs: [{ name, terminals: [{ terminal, status, app }] }] }] }.
  * machine filter: null = any machine, "" = this computer only (machine null), else that machine.
@@ -189,6 +207,7 @@ export function parseHerdrAppLs(
     if (machine !== null && (spaceMachine ?? '') !== machine) {
       continue
     }
+    const unreachable = spaceMarkedUnreachable(space)
     for (const rawTab of Array.isArray(space.tabs) ? space.tabs : []) {
       const tab = rec(rawTab)
       const tabName = optStr(tab?.name)
@@ -206,7 +225,9 @@ export function parseHerdrAppLs(
           tab: tabName,
           terminal: id,
           app: optStr(terminal.app),
-          status: optStr(terminal.status)
+          status: optStr(terminal.status),
+          machine: spaceMachine,
+          ...(unreachable ? { unreachable: true } : {})
         })
       }
     }

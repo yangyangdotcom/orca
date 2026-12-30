@@ -28,7 +28,16 @@ export type { HerdrTerminal, HerdrTerminalDetail }
 export type CommandRunner = (invocation: HerdrInvocation, timeoutMs: number) => Promise<string>
 
 export type HerdrSessionRead = HerdrTerminal &
-  HerdrTerminalDetail & { permission: boolean; lastMessage?: string; screenHash?: string }
+  HerdrTerminalDetail & {
+    permission: boolean
+    lastMessage?: string
+    screenHash?: string
+    /** `ls` marked its machine unreachable, or every `hc get` on that machine failed. */
+    unreachable?: boolean
+  }
+
+/** Key of this computer in HerdrReadResult.machines (its Herdr machine is null). */
+export const LOCAL_MACHINE_KEY = ''
 
 export type HerdrReadOptions = {
   /** Working terminals' screens are read only when this says so (stall detection is slow-paced). */
@@ -40,6 +49,12 @@ export type HerdrReadResult = {
   /** Herdr answered but its JSON did not have the expected shape. */
   shapeMismatch: boolean
   terminals: HerdrSessionRead[]
+  /**
+   * Reachability per machine seen in the read (LOCAL_MACHINE_KEY = this computer). A machine is
+   * unreachable when `ls` marks it so, or when every one of its terminals failed `hc get`.
+   * One unreachable machine never turns `online` off or drops other machines' terminals.
+   */
+  machines: Record<string, boolean>
 }
 
 const DETAIL_CONCURRENCY = 4
@@ -124,17 +139,18 @@ export async function readHerdrSessions(
   try {
     lsText = await exec(herdrAppLsInvocation(settings))
   } catch {
-    return { online: false, shapeMismatch: false, terminals: [] }
+    return { online: false, shapeMismatch: false, terminals: [], machines: {} }
   }
   const docs = parseJsonDocuments(lsText)
   const spacesDoc = docs.find((doc) => findHerdrSpaces([doc]) !== null)
   if (spacesDoc === undefined) {
-    return { online: false, shapeMismatch: true, terminals: [] }
+    return { online: false, shapeMismatch: true, terminals: [], machines: {} }
   }
   const listed = parseHerdrAppLs(spacesDoc, herdr.spaces, herdr.machine)
   const patterns = compilePatterns(herdr.permissionPatterns)
 
-  const terminals = await mapLimit(listed, DETAIL_CONCURRENCY, async (terminal) => {
+  const read = await mapLimit(listed, DETAIL_CONCURRENCY, async (terminal) => {
+    let getFailed = false
     let detail: HerdrTerminalDetail = {
       cwd: null,
       state: terminal.status,
@@ -142,18 +158,28 @@ export async function readHerdrSessions(
       live: true
     }
     try {
+      if (terminal.unreachable) {
+        // ls already says the machine is down; skip hc so it does not burn the 5 s timeout per terminal.
+        throw new Error('machine unreachable')
+      }
       const got = parseHcGet(
         parseJsonDocuments(await exec(hcGetInvocation(settings, terminal.terminal)))[0]
       )
       detail = { ...got, state: got.state ?? terminal.status }
     } catch {
       // Keep the ls status; a single unreachable terminal must not drop the task.
+      getFailed = true
     }
     let permission = false
     let lastMessage: string | undefined
     let screenHash: string | undefined
     const working = detail.state === 'working'
-    if (detail.live && (!working || options.readWorkingScreen?.(terminal.terminal))) {
+    if (
+      !terminal.unreachable &&
+      !getFailed &&
+      detail.live &&
+      (!working || options.readWorkingScreen?.(terminal.terminal))
+    ) {
       try {
         const screen = await exec(hcReadInvocation(settings, terminal.terminal, herdr.screenLines))
         screenHash = screenActivityHash(screen)
@@ -165,7 +191,22 @@ export async function readHerdrSessions(
         // Screen text only refines the flag; missing it is not an error.
       }
     }
-    return { ...terminal, ...detail, permission, lastMessage, screenHash }
+    return { terminal, detail, permission, lastMessage, screenHash, getFailed }
   })
-  return { online: true, shapeMismatch: false, terminals }
+  const machineOf = (t: HerdrTerminal): string => t.machine ?? LOCAL_MACHINE_KEY
+  const machines: Record<string, boolean> = {}
+  for (const machine of new Set(read.map((r) => machineOf(r.terminal)))) {
+    machines[machine] = !read
+      .filter((r) => machineOf(r.terminal) === machine)
+      .every((r) => r.terminal.unreachable === true || r.getFailed)
+  }
+  const terminals: HerdrSessionRead[] = read.map((r) => ({
+    ...r.terminal,
+    ...r.detail,
+    permission: r.permission,
+    lastMessage: r.lastMessage,
+    screenHash: r.screenHash,
+    ...(machines[machineOf(r.terminal)] === false ? { unreachable: true } : {})
+  }))
+  return { online: true, shapeMismatch: false, terminals, machines }
 }

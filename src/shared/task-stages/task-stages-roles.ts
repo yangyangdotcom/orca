@@ -6,7 +6,45 @@ export const DEFAULT_ROLE_SUFFIXES: RoleSuffixes = {
   review: ['-review'],
   build: ['-client', '-server', '-align', '-parity']
 }
-export type HerdrTabInput = { space: string; tab: string; terminal: string }
+export type HerdrTabInput = {
+  space: string
+  tab: string
+  terminal: string
+  /** Herdr machine of the space; null/undefined = this computer. */
+  machine?: string | null
+}
+
+/**
+ * Task group key scheme (also the key of TaskStageTaskSnapshot, taskWorktrees and overrides):
+ *   this computer:  "<space>/<stem>"            (unchanged from before machines existed)
+ *   other machine:  "<machine>:<space>/<stem>"  e.g. "mac-mini:cloud_poker_ai/lele-ui"
+ * so the same space name on two machines never collides. Always parse with parseTaskGroupKey.
+ * Pins stay "<space>/<tab>" for this computer; remote tabs look up "<machine>:<space>/<tab>" first,
+ * then fall back to "<space>/<tab>". A pin's value is used as the group key as written.
+ */
+export function taskGroupKey(
+  machine: string | null | undefined,
+  space: string,
+  stem: string
+): string {
+  return `${machine ? `${machine}:` : ''}${space}/${stem}`
+}
+
+export function parseTaskGroupKey(key: string): {
+  machine: string | null
+  game: string
+  stem: string
+} {
+  const slash = key.indexOf('/')
+  const head = slash === -1 ? key : key.slice(0, slash)
+  const colon = head.indexOf(':')
+  const machine = colon > 0 ? head.slice(0, colon) : null
+  return {
+    machine,
+    game: colon > 0 ? head.slice(colon + 1) : head,
+    stem: slash === -1 ? '' : key.slice(slash + 1)
+  }
+}
 
 function endsWithAny(name: string, suffixes: readonly string[]): string | null {
   const lower = name.toLowerCase()
@@ -49,18 +87,18 @@ export function groupHerdrTabsIntoTasks(
     if (isIgnorableTab(t.tab, t.space)) {
       continue
     }
-    const pinned = pins[`${t.space}/${t.tab}`]
+    const pinned = pins[taskGroupKey(t.machine, t.space, t.tab)] ?? pins[`${t.space}/${t.tab}`]
     const stem = taskStemOfTabName(t.tab, suffixes)
     // Game-level tabs ("lele-client") are attached after grouping, once the game's tasks are known.
-    const target = pinned ?? `${t.space}/${stem}`
+    const target = pinned ?? taskGroupKey(t.machine, t.space, stem)
     const bucket = !pinned && stem.toLowerCase() === t.space.toLowerCase() ? gameLevel : groups
     const list = bucket.get(target) ?? []
     list.push(t)
     bucket.set(target, list)
   }
   for (const [key, list] of gameLevel) {
-    const space = key.slice(0, key.indexOf('/'))
-    const tasksInSpace = [...groups.keys()].filter((k) => k.startsWith(`${space}/`) && k !== key)
+    const prefix = key.slice(0, key.indexOf('/') + 1)
+    const tasksInSpace = [...groups.keys()].filter((k) => k.startsWith(prefix) && k !== key)
     const target = tasksInSpace.length === 1 ? tasksInSpace[0]! : key
     groups.set(target, [...(groups.get(target) ?? []), ...list])
   }

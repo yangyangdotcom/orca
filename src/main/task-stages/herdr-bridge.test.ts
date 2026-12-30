@@ -85,15 +85,44 @@ describe('herdr bridge parsing', () => {
         tab: 'zhangxin-stats-align',
         terminal: 't3v',
         app: 'claude-code',
-        status: 'working'
+        status: 'working',
+        machine: null
       },
       {
         space: 'zhangxin',
         tab: 'zhangxin-stats-review',
         terminal: 't3w',
         app: 'claude-code',
-        status: 'done'
+        status: 'done',
+        machine: null
       }
+    ])
+  })
+  it('keeps the machine on each terminal (null = this computer)', () => {
+    expect(parseHerdrAppLs(remoteLs, ['lele']).map((t) => [t.terminal, t.machine])).toEqual([
+      ['t1', null],
+      ['desktop/t8', 'desktop']
+    ])
+  })
+  it('carries an ls unreachable marker onto that space only', () => {
+    const doc = {
+      spaces: [
+        {
+          name: 'a',
+          machine: 'laptop',
+          offline: true,
+          tabs: [{ name: 'a-x', terminals: [{ terminal: 'laptop/t1' }] }]
+        },
+        {
+          name: 'b',
+          machine: 'mac-mini',
+          tabs: [{ name: 'b-x', terminals: [{ terminal: 'mac-mini/t2' }] }]
+        }
+      ]
+    }
+    expect(parseHerdrAppLs(doc, []).map((t) => [t.terminal, t.unreachable])).toEqual([
+      ['laptop/t1', true],
+      ['mac-mini/t2', undefined]
     ])
   })
   it('filters by Herdr machine and keeps machine-qualified terminal ids', () => {
@@ -170,7 +199,126 @@ describe('readHerdrSessions', () => {
     expect(await readHerdrSessions(config, run)).toEqual({
       online: false,
       shapeMismatch: false,
-      terminals: []
+      terminals: [],
+      machines: {}
+    })
+  })
+
+  describe('several machines', () => {
+    const multiLs = {
+      spaces: [
+        {
+          name: 'lele',
+          machine: null,
+          tabs: [{ name: 'lele-a', terminals: [{ terminal: 't1', status: 'idle' }] }]
+        },
+        {
+          name: 'lele',
+          machine: 'laptop',
+          tabs: [{ name: 'lele-a', terminals: [{ terminal: 'laptop/t1', status: 'working' }] }]
+        },
+        {
+          name: 'duricor',
+          machine: 'macbook',
+          tabs: [{ name: 'duricor-a', terminals: [{ terminal: 'macbook/t3', status: 'idle' }] }]
+        },
+        {
+          name: 'queji',
+          machine: 'mac-mini',
+          tabs: [
+            {
+              name: 'queji-a',
+              terminals: [
+                { terminal: 'mac-mini/t4', status: 'idle' },
+                { terminal: 'mac-mini/t5', status: 'idle' }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+    const all = normalizeTaskStagesConfig({ enabled: true, herdr: { enabled: true } })
+    const get = JSON.stringify({ ...hcGetT1, state: 'live' })
+
+    function runner(fail: (args: string[]) => 'reject' | 'timeout' | null): CommandRunner {
+      return async ({ args }) => {
+        if (args.includes('ls')) {
+          return JSON.stringify(multiLs)
+        }
+        const failure = fail(args)
+        if (failure === 'reject') {
+          throw new Error('ssh: connect to host laptop: Connection refused')
+        }
+        if (failure === 'timeout') {
+          throw Object.assign(new Error('timed out'), { killed: true, signal: 'SIGTERM' })
+        }
+        return args.includes('get') ? get : 'ok'
+      }
+    }
+
+    it('keeps every machine and reports them all reachable', async () => {
+      const result = await readHerdrSessions(
+        all,
+        runner(() => null)
+      )
+      expect(result.online).toBe(true)
+      expect(result.terminals.map((t) => [t.terminal, t.machine])).toEqual([
+        ['t1', null],
+        ['laptop/t1', 'laptop'],
+        ['macbook/t3', 'macbook'],
+        ['mac-mini/t4', 'mac-mini'],
+        ['mac-mini/t5', 'mac-mini']
+      ])
+      expect(result.machines).toEqual({ '': true, laptop: true, macbook: true, 'mac-mini': true })
+    })
+
+    it.each(['reject', 'timeout'] as const)(
+      'an unreachable machine (%s) is marked without dropping the others or going offline',
+      async (mode) => {
+        const result = await readHerdrSessions(
+          all,
+          runner((args) => (args.some((a) => a.startsWith('laptop/')) ? mode : null))
+        )
+        expect(result.online).toBe(true)
+        expect(result.terminals).toHaveLength(5)
+        expect(result.machines).toEqual({
+          '': true,
+          laptop: false,
+          macbook: true,
+          'mac-mini': true
+        })
+        expect(result.terminals.filter((t) => t.unreachable).map((t) => t.terminal)).toEqual([
+          'laptop/t1'
+        ])
+      }
+    )
+
+    it('a single failing terminal does not make its machine unreachable', async () => {
+      const result = await readHerdrSessions(
+        all,
+        runner((args) => (args.includes('mac-mini/t5') ? 'reject' : null))
+      )
+      expect(result.machines['mac-mini']).toBe(true)
+      expect(result.terminals.some((t) => t.unreachable)).toBe(false)
+      expect(result.terminals.find((t) => t.terminal === 'mac-mini/t5')).toMatchObject({
+        status: 'idle',
+        live: true
+      })
+    })
+
+    it('does not run hc against a space that ls marks unreachable', async () => {
+      const calls: string[] = []
+      const flagged = {
+        spaces: [{ ...multiLs.spaces[1]!, unreachable: true }, multiLs.spaces[0]!]
+      }
+      const run: CommandRunner = async ({ args }) => {
+        calls.push(args.join(' '))
+        return args.includes('ls') ? JSON.stringify(flagged) : get
+      }
+      const result = await readHerdrSessions(all, run)
+      expect(calls.some((c) => c.includes('laptop/'))).toBe(false)
+      expect(result.machines).toEqual({ laptop: false, '': true })
+      expect(result.terminals.map((t) => t.terminal)).toEqual(['laptop/t1', 't1'])
     })
   })
 
