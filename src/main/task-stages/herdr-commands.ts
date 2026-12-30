@@ -10,3 +10,221 @@ export const DEFAULT_HC_COMMAND = 'hc'
 /** Lines of history above the screen passed to `hc read --lines`; only the tail is matched. */
 export const DEFAULT_HC_READ_LINES = 25
 export const HERDR_COMMAND_TIMEOUT_MS = 5_000
+
+export type HerdrCommandSettings = {
+  herdrApp: string
+  hc: string
+  /** e.g. ["ssh", "desktop"]: the Herdr argv is appended, so ssh runs it on the desktop. */
+  commandPrefix: string[]
+}
+
+export type HerdrInvocation = { command: string; args: string[] }
+
+/** `t7`, a name, or `machine/t7` (hc help). Kept to a safe charset because ssh re-joins argv. */
+const TERMINAL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/
+
+export function isHerdrTerminalId(value: string): boolean {
+  return TERMINAL_ID.test(value)
+}
+
+function withPrefix(
+  settings: HerdrCommandSettings,
+  binary: string,
+  args: string[]
+): HerdrInvocation {
+  const [head, ...rest] = settings.commandPrefix
+  return head ? { command: head, args: [...rest, binary, ...args] } : { command: binary, args }
+}
+
+/** Read-only by construction: these three builders are the only way the bridge calls Herdr. */
+export function herdrAppLsInvocation(settings: HerdrCommandSettings): HerdrInvocation {
+  return withPrefix(settings, settings.herdrApp, ['ls'])
+}
+
+export function hcGetInvocation(settings: HerdrCommandSettings, terminal: string): HerdrInvocation {
+  assertTerminalId(terminal)
+  return withPrefix(settings, settings.hc, ['get', terminal, '--json'])
+}
+
+export function hcReadInvocation(
+  settings: HerdrCommandSettings,
+  terminal: string,
+  lines: number
+): HerdrInvocation {
+  assertTerminalId(terminal)
+  const n = Math.max(0, Math.min(200, Math.floor(lines)))
+  return withPrefix(settings, settings.hc, ['read', terminal, '--lines', String(n)])
+}
+
+function assertTerminalId(terminal: string): void {
+  if (!isHerdrTerminalId(terminal)) {
+    throw new Error(`refusing Herdr terminal id ${JSON.stringify(terminal)}`)
+  }
+}
+
+/** Last line of defence before spawning: the bridge must never type into or change Herdr. */
+export function assertReadOnlyHerdrInvocation(
+  settings: HerdrCommandSettings,
+  invocation: HerdrInvocation
+): void {
+  const argv = [invocation.command, ...invocation.args].slice(settings.commandPrefix.length)
+  const [binary, verb, terminal, ...rest] = argv
+  const isLs = binary === settings.herdrApp && verb === 'ls' && argv.length === 2
+  const isGet =
+    binary === settings.hc &&
+    verb === 'get' &&
+    isHerdrTerminalId(terminal ?? '') &&
+    rest.length === 1 &&
+    rest[0] === '--json'
+  const isRead =
+    binary === settings.hc &&
+    verb === 'read' &&
+    isHerdrTerminalId(terminal ?? '') &&
+    rest.length === 2 &&
+    rest[0] === '--lines' &&
+    /^\d+$/.test(rest[1]!)
+  if (!(isLs || isGet || isRead) || argv.includes('send') || argv.includes('--force')) {
+    throw new Error(`refusing non-read-only Herdr command: ${argv.join(' ')}`)
+  }
+}
+
+// ---- JSON shapes (modeled on herdr-app 0.1.21 / herdr-core samples) ----
+
+export type HerdrTerminal = {
+  space: string
+  tab: string
+  terminal: string
+  app: string | null
+  status: string | null
+}
+
+export type HerdrTerminalDetail = {
+  cwd: string | null
+  state: string | null
+  statusMs: number | null
+  live: boolean
+}
+
+type Raw = Record<string, unknown>
+const rec = (v: unknown): Raw | null =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : null
+const optStr = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
+
+/** Stdout may hold several concatenated JSON documents; return each one that parses. */
+export function parseJsonDocuments(text: string): unknown[] {
+  try {
+    return [JSON.parse(text)]
+  } catch {
+    // Fall through to a brace-depth split.
+  }
+  const docs: unknown[] = []
+  let depth = 0
+  let start = -1
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]
+    if (inString) {
+      escaped = !escaped && ch === '\\'
+      if (ch === '"' && !escaped) {
+        inString = false
+      }
+      if (ch !== '\\') {
+        escaped = false
+      }
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+    } else if (ch === '{' || ch === '[') {
+      if (depth === 0) {
+        start = i
+      }
+      depth += 1
+    } else if ((ch === '}' || ch === ']') && depth > 0) {
+      depth -= 1
+      if (depth === 0 && start !== -1) {
+        try {
+          docs.push(JSON.parse(text.slice(start, i + 1)))
+        } catch {
+          // Skip a malformed document.
+        }
+        start = -1
+      }
+    }
+  }
+  return docs
+}
+
+/** Returns null when no document has a `spaces` array, so callers can tell shape drift from "no tabs". */
+export function findHerdrSpaces(docs: readonly unknown[]): unknown[] | null {
+  for (const doc of docs) {
+    const spaces = rec(doc)?.spaces
+    if (Array.isArray(spaces)) {
+      return spaces
+    }
+  }
+  return null
+}
+
+/**
+ * `herdr-app ls`: { spaces: [{ name, machine, tabs: [{ name, terminals: [{ terminal, status, app }] }] }] }.
+ * machine filter: null = any machine, "" = this computer only (machine null), else that machine.
+ */
+export function parseHerdrAppLs(
+  json: unknown,
+  spaces: string[],
+  machine: string | null = null
+): HerdrTerminal[] {
+  const rawSpaces = findHerdrSpaces([json]) ?? []
+  const wanted = new Set(spaces.map((s) => s.toLowerCase()))
+  const out: HerdrTerminal[] = []
+  for (const rawSpace of rawSpaces) {
+    const space = rec(rawSpace)
+    const name = optStr(space?.name)
+    if (!space || !name || (wanted.size > 0 && !wanted.has(name.toLowerCase()))) {
+      continue
+    }
+    const spaceMachine = optStr(space.machine)
+    if (machine !== null && (spaceMachine ?? '') !== machine) {
+      continue
+    }
+    for (const rawTab of Array.isArray(space.tabs) ? space.tabs : []) {
+      const tab = rec(rawTab)
+      const tabName = optStr(tab?.name)
+      if (!tab || !tabName) {
+        continue
+      }
+      for (const rawTerminal of Array.isArray(tab.terminals) ? tab.terminals : []) {
+        const terminal = rec(rawTerminal)
+        const id = optStr(terminal?.terminal)
+        if (!terminal || !id || !isHerdrTerminalId(id)) {
+          continue
+        }
+        out.push({
+          space: name,
+          tab: tabName,
+          terminal: id,
+          app: optStr(terminal.app),
+          status: optStr(terminal.status)
+        })
+      }
+    }
+  }
+  return out
+}
+
+/** `hc get <t> --json`: { cwd, state: live|finished, status: { app, state }, status_ms, foreground: { cwd } }. */
+export function parseHcGet(json: unknown): HerdrTerminalDetail {
+  const raw = rec(json) ?? {}
+  const foreground = rec(raw.foreground)
+  const status = rec(raw.status)
+  const statusMs = raw.status_ms
+  return {
+    // The foreground program's cwd is where Claude runs; the terminal cwd is where the shell began.
+    cwd: optStr(foreground?.cwd) ?? optStr(raw.cwd),
+    state: optStr(status?.state),
+    statusMs: typeof statusMs === 'number' && Number.isFinite(statusMs) ? statusMs : null,
+    live: raw.state === 'live'
+  }
+}
