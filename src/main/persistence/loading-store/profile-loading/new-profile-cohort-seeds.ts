@@ -23,7 +23,8 @@ export const NEW_PROFILE_COHORT_SEEDS = {
   nativeChatComposerDetails: true,
   nativeChatContinueInTerminalButton: false,
   floatingWorkspaceInSettings: false,
-  workspaceBoardAvailable: false,
+  // Borca: the task-stage board lives on the Workspace board, so fresh installs must show it.
+  workspaceBoardAvailable: true,
   skillsPageAvailable: false,
   claudeCodeThemeSync: false,
   claudeCodeThemeSyncOffer: 'pending',
