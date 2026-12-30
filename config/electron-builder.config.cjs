@@ -159,9 +159,6 @@ const {
 } = require('./scripts/desktop-distribution/macos/thin-macos-fat-binaries.cjs')
 const { generateNodeCompileCache } = require('./scripts/generate-node-compile-cache.cjs')
 
-// Accept both the current SignPath certificate and Azure Artifact Signing so every release is a valid bridge.
-const WINDOWS_RELEASE_PUBLISHER_NAMES = ['SignPath Foundation', 'Lovecast Inc. d/b/a Stably AI']
-
 // Dev channels need release bundle ID/signature/notarization so Squirrel.Mac accepts updates and macOS retains app identity.
 const isMacHourly = process.env.ORCA_MAC_HOURLY === '1'
 const isMacAdhoc = process.env.ORCA_MAC_ADHOC === '1'
@@ -195,8 +192,6 @@ const extraMetadata = buildElectronBuilderExtraMetadata({
   isWindowsBuild,
   windowsSigningProvider: process.env.ORCA_WINDOWS_SIGNING_PROVIDER
 })
-// Separate dev-channel repos: 24 hourly tags/day would evict stable/RC from the ten-entry release feed; isolate adhoc from hourly subscribers too.
-const devChannelRepo = isHourlyChannel ? 'orca-hourly' : isAdhocChannel ? 'orca-adhoc' : null
 // Borca: distinct identity so it installs beside official Orca.
 const appId = 'com.yangyangdotcom.borca'
 // Freshness checks need immutable build identity, not skill bytes or runtime network access.
@@ -959,11 +954,12 @@ module.exports = {
     // SignPath signs Windows installers after packaging, so set release publisherName explicitly.
     // Unsigned dev channels omit it or updater signature checks reject dev updates and return to stable.
     // Sign hook signs nothing: it relays transient NSIS uninstaller files to CI SignPath; unset relay env leaves local/dev builds inert.
+    // Borca installers are unsigned: no publisherName here, and verifyUpdateCodeSignature:false stops
+    // app-builder-lib from writing one into app-update.yml (electron-updater only checks Authenticode when it is set).
     signtoolOptions: {
-      sign: signWindowsUninstallerViaSignPath,
-      ...(isWinDevChannel ? {} : { publisherName: WINDOWS_RELEASE_PUBLISHER_NAMES })
+      sign: signWindowsUninstallerViaSignPath
     },
-    ...(isWinDevChannel ? { verifyUpdateCodeSignature: false } : {}),
+    verifyUpdateCodeSignature: false,
     extraResources: [
       ...commonExtraResources,
       { from: 'out/relay', to: 'relay' },
@@ -1240,10 +1236,11 @@ module.exports = {
   npmRebuild: true,
   publish: {
     provider: 'github',
-    owner: 'stablyai',
-    repo: devChannelRepo ?? 'orca',
-    // Keep main-repo releases draft until release-cut verifies all assets; early --publish always would expose missing Windows installers.
-    releaseType: devChannelRepo ? 'prerelease' : 'draft',
+    // Borca: updates come from this fork's GitHub Releases, never upstream stablyai/orca.
+    // Releases are published by .github/workflows/borca-pack.yml (gh release), not electron-builder --publish.
+    owner: 'yangyangdotcom',
+    repo: 'orca',
+    releaseType: 'release',
     ...getWindowsUpdateChannelPublishOptions()
   }
 }

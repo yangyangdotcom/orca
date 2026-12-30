@@ -2,6 +2,7 @@ import { loadElectronAutoUpdater, type ElectronAutoUpdater } from '../electron-u
 import type { LocalBuildFeed } from '../../local-builds/local-build-feed-server'
 import type { UpdateSource } from '#shared/updater/update-status-types'
 import type { TeamUpdatePolicy } from './updater-release-policy'
+import { getBorcaFeedOptions, isBorcaUpdater } from '../borca/borca-updates'
 import { getGenericUpdateFeedOptions } from '../updater-generic-feed-options'
 
 type FeedSource = 'release' | UpdateSource
@@ -63,7 +64,10 @@ export class UpdateFeed {
   }
 
   pointAt(url: string): void {
-    this.autoUpdater().setFeedURL(getGenericUpdateFeedOptions(url))
+    // Borca: every feed pin resolves to its own releases, whatever upstream URL a code path computed.
+    this.autoUpdater().setFeedURL(
+      isBorcaUpdater() ? getBorcaFeedOptions() : getGenericUpdateFeedOptions(url)
+    )
   }
 
   useLocalBuild(build: LocalBuildFeed): void {

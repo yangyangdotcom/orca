@@ -5,6 +5,7 @@ import { UpdaterCodedError } from '../lifecycle/updater-coded-error'
 import type { UpdaterSettings } from '../lifecycle/updater-settings'
 import { ReleaseFeedPreflightError } from '../lifecycle/updater-state'
 import type { UpdateCheckVariant } from '../lifecycle/updater-types'
+import { BORCA_RELEASE_FEED_URL, isBorcaUpdater } from '../borca/borca-updates'
 import { resolveDefaultReleaseFeed } from './resolve-default-release-feed'
 import type { UpdateFeed } from './update-feed'
 import { holdForDaemonProtocol } from './updater-daemon-protocol-hold'
@@ -32,6 +33,12 @@ export class ReleaseFeedPin {
 
   async pinDefault(variant: UpdateCheckVariant = 'default'): Promise<'ready' | 'not-available'> {
     const { settings, feed, check, teamRules } = this.updater
+    if (isBorcaUpdater()) {
+      // Borca: no upstream tag pre-pinning; the latest Borca release's manifest is the only source.
+      check.clearFeedFallbacks()
+      feed.pointAt(BORCA_RELEASE_FEED_URL)
+      return 'ready'
+    }
     const attemptId = check.attempts.activeId
     // Pin the concrete tag because latest/download can move between check and download; stable checks exclude prereleases.
     const currentVersion = app.getVersion()
@@ -89,6 +96,10 @@ export class ReleaseFeedPin {
     variant: UpdateCheckVariant
   ): Promise<'ready' | 'not-available'> {
     const { settings, feed, check, teamRules } = this.updater
+    if (isBorcaUpdater()) {
+      // Borca has no paired-client tag targets; they would resolve against upstream releases.
+      return 'not-available'
+    }
     const currentVersion = app.getVersion()
     const team = settings.teamPolicy()
     this.ignoreDelayOnce = false

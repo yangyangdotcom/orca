@@ -30,6 +30,7 @@ import type { UpdateNudgeStore } from '../nudges/update-nudge-campaign'
 import { getServeUpdateHandoffFailure } from '../serve-update-handoff'
 import { reportUpdateBlockedMarker } from '../update-blocked-marker'
 import { createUpdaterCollaborators } from '../updater-collaborators'
+import { BORCA_RELEASE_FEED_URL, isBorcaUpdater } from '../borca/borca-updates'
 import { registerAutoUpdaterHandlers } from '../updater-events'
 import { createUpdaterHandlerContext } from '../updater-handler-context'
 import { recordUpdaterLifecycle } from '../updater-lifecycle-diagnostics'
@@ -43,10 +44,6 @@ import type {
   UpdateInstallTrigger
 } from './updater-state'
 import { resolveWindowsUpdateInstallDirectory } from './windows-update-install-directory'
-
-// Borca: never talk to upstream stablyai/orca releases. Flip only if Borca gets its own feed.
-// Not applied under Vitest so the upstream updater tests keep exercising the real updater.
-const BORCA_UPDATES_DISABLED = process.env.VITEST === undefined
 
 export type UpdaterSetupOptions = UpdateNudgeStore &
   UpdaterSettingsSource & {
@@ -71,32 +68,18 @@ export class UpdaterSetup {
   })
 
   checkForUpdates(): void {
-    if (BORCA_UPDATES_DISABLED) {
-      return
-    }
     this.updater.checks.checkInBackground()
   }
 
   checkForUpdatesFromMenu(options?: UpdateCheckOptions): void {
-    if (BORCA_UPDATES_DISABLED) {
-      // Borca: report "up to date" instead of offering upstream builds.
-      this.updater.status.send({ state: 'not-available', userInitiated: true })
-      return
-    }
     this.updater.checks.checkFromMenu(options)
   }
 
   downloadUpdate(automatic = false): void {
-    if (BORCA_UPDATES_DISABLED) {
-      return
-    }
     this.updater.downloads.download(automatic)
   }
 
   applyAutomaticUpdatesSetting(): void {
-    if (BORCA_UPDATES_DISABLED) {
-      return
-    }
     const { settings, status, schedule, results, monitors, downloads } = this.updater
     if (!settings.areBackgroundChecksEnabled()) {
       schedule.clear()
@@ -195,6 +178,10 @@ export class UpdaterSetup {
     channel: ReleaseChannel,
     options?: ReleaseBuildListOptions
   ): Promise<ReleaseBuild[]> {
+    // Borca: the build picker lists upstream stablyai/orca releases; Borca has none to choose from.
+    if (isBorcaUpdater()) {
+      return []
+    }
     return this.updater.chosenBuilds.list(channel, options)
   }
 
@@ -242,8 +229,7 @@ export class UpdaterSetup {
       })
     }
 
-    // Borca: skip electron-updater setup so no feed is configured and no background check is armed.
-    if (!app.isPackaged || BORCA_UPDATES_DISABLED) {
+    if (!app.isPackaged) {
       return
     }
 
@@ -276,7 +262,11 @@ export class UpdaterSetup {
 
     // Security: never re-add a verifyUpdateCodeSignature override — a no-op disables electron-updater's built-in Authenticode check and accepts any installer.
     if (feed.source === 'release') {
-      feed.pointAt('https://github.com/stablyai/orca/releases/latest/download')
+      feed.pointAt(
+        isBorcaUpdater()
+          ? BORCA_RELEASE_FEED_URL
+          : 'https://github.com/stablyai/orca/releases/latest/download'
+      )
     }
     if (this.isInitialized) {
       return

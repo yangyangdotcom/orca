@@ -6,6 +6,7 @@ import {
 } from './mac-install/updater-mac-install'
 import { compareVersions } from './releases/updater-fallback'
 import { updateInfoDaemonProtocolError } from './releases/updater-daemon-protocol-hold'
+import { BORCA_LATEST_RELEASE_URL, isBorcaUpdater } from './borca/borca-updates'
 import { fetchChangelog } from './releases/updater-changelog'
 import { getUnsupportedSystemUpdate } from './releases/updater-system-requirement'
 import type { UpdaterHandlerContext } from './updater-handler-context'
@@ -146,7 +147,8 @@ export function registerAutoUpdaterHandlers({
     void (async () => {
       try {
         const changelog =
-          isLocalBuildCheck() || isPinnedBuildCheck()
+          // Borca: orca.dev's changelog describes upstream Orca releases, not Borca's.
+          isLocalBuildCheck() || isPinnedBuildCheck() || isBorcaUpdater()
             ? null
             : await fetchChangelog(info.version, app.getVersion()).catch(() => null)
 
@@ -177,6 +179,7 @@ export function registerAutoUpdaterHandlers({
             state: 'available',
             version: info.version,
             changelog,
+            ...(isBorcaUpdater() ? { releaseUrl: BORCA_LATEST_RELEASE_URL } : {}),
             // Tell clients this host cannot self-update before offering a download.
             ...(isExternallyManagedLinuxInstall() ? { externallyManaged: true } : {})
           },

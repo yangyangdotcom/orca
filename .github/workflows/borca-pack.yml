@@ -1,13 +1,21 @@
 name: Borca Pack
 
-# Manual-only: packages unsigned Borca installers for Windows and macOS. Never runs on pushes or upstream syncs.
-# Nothing is signed, notarized, or published; installers are only uploaded as run artifacts.
+# Packages unsigned Borca installers for Windows and macOS. Never runs on branch pushes or upstream syncs.
+# Nothing is signed or notarized. By default installers are only uploaded as run artifacts.
+# A GitHub Release (what the in-app updater reads) is published only for a `borca-v<version>` tag push
+# or a manual run with publish_release=true; see docs/borca-releases.md.
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish a GitHub Release borca-v<package.json version> (what Borca updates from)'
+        type: boolean
+        default: false
   push:
     tags:
       - 'borca-pack-*'
+      - 'borca-v*'
 
 permissions:
   contents: read
@@ -70,6 +78,29 @@ jobs:
           fi
           printf 'Found: %s\n' "${files[@]}"
 
+      # The publish config in electron-builder.config.cjs makes it write latest.yml even with --publish never.
+      - name: Verify update manifest and unsigned updater config
+        shell: bash
+        run: |
+          if [ ! -f dist/latest.yml ]; then
+            echo "::error::dist/latest.yml was not produced; the updater would find no Windows update."
+            ls -la dist || true
+            exit 1
+          fi
+          cat dist/latest.yml
+          shopt -s nullglob
+          configs=(dist/*-unpacked/resources/app-update.yml)
+          if [ ${#configs[@]} -eq 0 ]; then
+            echo "::error::No packaged app-update.yml found under dist/*-unpacked."
+            exit 1
+          fi
+          cat "${configs[0]}"
+          # electron-updater verifies Authenticode whenever app-update.yml has publisherName; unsigned builds would be rejected.
+          if grep -q 'publisherName' "${configs[0]}"; then
+            echo "::error::app-update.yml has publisherName; unsigned Borca updates would be rejected."
+            exit 1
+          fi
+
       - name: Upload Windows installer
         uses: actions/upload-artifact@v7
         with:
@@ -77,6 +108,7 @@ jobs:
           path: |
             dist/*.exe
             dist/*.blockmap
+            dist/latest.yml
           if-no-files-found: error
 
   build-macos:
@@ -115,9 +147,15 @@ jobs:
       - name: Install mobile dependencies
         uses: ./.github/actions/install-mobile-dependencies
 
-      # build:mac runs build-mac-local.mjs: unsigned, not notarized, never publishes.
+      # build:mac runs build-mac-local.mjs: unsigned, not notarized, never publishes. Without
+      # ORCA_LOCAL_BUILD_VERSION it stamps '<version>-local.<timestamp>.<commit>', which sorts above
+      # '<version>-borca.N' and would never see Borca updates; use the plain package version instead.
+      # (ORCA_MAC_RELEASE=1 would also force signing and notarization, so it must stay unset.)
       - name: Build macOS installer
-        run: pnpm build:mac
+        run: |
+          ORCA_LOCAL_BUILD_VERSION="$(node -p "require('./package.json').version")"
+          export ORCA_LOCAL_BUILD_VERSION
+          pnpm build:mac
 
       - name: Verify installer exists
         run: |
@@ -137,4 +175,68 @@ jobs:
           path: |
             dist/*.dmg
             dist/*.zip
+            dist/latest-mac.yml
           if-no-files-found: error
+
+  # Only this job can write to the repository; the build jobs above stay read-only.
+  # Runs even when the macOS leg was skipped, cancelled or failed: Windows alone is a valid release.
+  publish-release:
+    needs: [build-windows, build-macos]
+    if: >-
+      always() && needs.build-windows.result == 'success' &&
+      (startsWith(github.ref, 'refs/tags/borca-v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish_release))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EVENT_NAME: ${{ github.event_name }}
+      REF_NAME: ${{ github.ref_name }}
+      REF_TYPE: ${{ github.ref_type }}
+    steps:
+      # No checkout: the version comes from the built manifest, and gh targets the repo explicitly.
+      - name: Download installers and manifests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: borca-*-installer
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create or update the GitHub Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          ls -la
+          version="$(sed -n 's/^version: *//p' latest.yml | head -n1 | tr -d "\"' \r")"
+          if [ -z "$version" ]; then
+            echo "::error::Could not read version from latest.yml"
+            exit 1
+          fi
+          tag="borca-v${version}"
+          # A tag push must name the version that was built, or the updater would see a different one.
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_NAME" != "$tag" ]; then
+            echo "::error::Tag $REF_NAME does not match built version $version (expected $tag)."
+            exit 1
+          fi
+          # The updater reads the latest non-draft, non-prerelease release; never mark it as a prerelease.
+          shopt -s nullglob
+          assets=(*.exe *.blockmap latest.yml *.dmg *.zip latest-mac.yml)
+          if [ ! -f latest-mac.yml ]; then
+            echo "::warning::No macOS build in this release (latest-mac.yml missing); macOS users will not see this version."
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            # Draft first so latest.yml is never live before the installers it names are uploaded.
+            gh release create "$tag" "${assets[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Borca $version" \
+              --notes "Unsigned Borca build $version. Windows updates in-app; on macOS download the .dmg manually." \
+              --draft
+          fi
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
+          echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"

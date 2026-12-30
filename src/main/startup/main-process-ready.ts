@@ -41,10 +41,12 @@ export async function initializeMainProcessReady(
     if (process.platform === 'win32' && !state.isServeMode) {
       try {
         const { app } = await import('electron')
+        // Borca: the bridge hop installs from upstream stablyai/orca releases, which Borca must never do.
+        const { isBorcaUpdater } = await import('../updater/borca/borca-updates')
         const { isWindowsBridgeOneHopEnabled, readPreBridgeUpdateOrigin } =
           await import('../updater/windows-bridge-onehop/config')
         const originVersion =
-          app.isPackaged && isWindowsBridgeOneHopEnabled()
+          app.isPackaged && !isBorcaUpdater() && isWindowsBridgeOneHopEnabled()
             ? await readPreBridgeUpdateOrigin(process.resourcesPath)
             : null
         if (originVersion) {

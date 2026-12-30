@@ -11,6 +11,7 @@ import type { InstallRequests } from '../install/install-requests'
 import type { MacStagingWatch } from '../install/mac-staging-watch'
 import type { QuitTimeInstall } from '../install/quit-time-install'
 import type { RequiredTeamRestart } from '../install/required-team-restart'
+import { isBorcaManualInstall, openBorcaReleasePage } from '../borca/borca-updates'
 import { isExternallyManagedLinuxInstall } from '../linux-package/linux-update-package-type'
 import { prepareThisProcessShipItStaging } from '../mac-install/shipit-leftover-recovery'
 import { beginMacUpdateDownload } from '../mac-install/updater-mac-install'
@@ -133,6 +134,7 @@ export class UpdateDownloads {
     const { settings, feed, available, quitTimeInstall } = this.updater
     return (
       app.isPackaged &&
+      !isBorcaManualInstall() &&
       settings.isAutomaticDownloadAndInstallEnabled() &&
       quitTimeInstall.isSupported &&
       available.isAutomaticOffer(version) &&
@@ -170,6 +172,11 @@ export class UpdateDownloads {
     const version =
       status.current.state === 'available' ? status.current.version : available.version
     if (!version || teamRules.hold(version)) {
+      return
+    }
+    // Borca on macOS is unsigned, so Squirrel.Mac cannot install: leave the offer as is and open the release page.
+    if (isBorcaManualInstall()) {
+      openBorcaReleasePage()
       return
     }
     // Enforce host installability in main for older renderers and direct IPC callers.

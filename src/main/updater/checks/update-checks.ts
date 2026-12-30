@@ -13,6 +13,7 @@ import type { UpdateNudgeCampaign } from '../nudges/update-nudge-campaign'
 import type { ReleaseFeedPin } from '../releases/release-feed-pin'
 import type { UpdateFeed } from '../releases/update-feed'
 import { isTeamUpdatesDisabled, managesUpdates } from '../releases/updater-release-policy'
+import { isBorcaUpdater } from '../borca/borca-updates'
 import type { ChosenBuildChecks } from './chosen-build-checks'
 import type { UpdateCheckFailures } from './update-check-failures'
 import type { UpdateCheckResults } from './update-check-results'
@@ -141,7 +142,9 @@ export class UpdateChecks {
     })
   }
 
-  checkFromMenu(options?: UpdateCheckOptions): void {
+  checkFromMenu(requestedOptions?: UpdateCheckOptions): void {
+    // Borca: ignore pinned tags, channels, perf and local-build requests; they target upstream releases.
+    const options = isBorcaUpdater() ? undefined : requestedOptions
     const {
       settings,
       feed,
