@@ -39,6 +39,8 @@ export type TaskStagesClaudeSpawnDeps = {
   warn: (message: string) => void
 }
 
+// Startup registers the active profile here so PTY routing stays plain Node (no Electron imports).
+let activeProfileDir: string | null = null
 let cached: { path: string; mtimeMs: number | null; config: TaskStagesConfig } | null = null
 
 /** Re-read task-stages.json only when its mtime changes; a spawn pays one stat. */
@@ -64,11 +66,16 @@ export function invalidateTaskStagesClaudeAccountCache(): void {
   cached = null
 }
 
+/** Set by each host's startup before it spawns terminals, and by TaskStagesService. */
+export function setTaskStagesProfileDir(profileDir: string | null): void {
+  if (activeProfileDir !== profileDir) {
+    activeProfileDir = profileDir
+    invalidateTaskStagesClaudeAccountCache()
+  }
+}
+
 const DEFAULT_DEPS: TaskStagesClaudeSpawnDeps = {
-  // Why: loaded lazily so the PTY spawn graph does not import Electron startup state up front.
-  profileDir: async () =>
-    (await import('../startup/main-process-state')).mainProcessState.activeOrcaProfile
-      ?.profileDirectory ?? null,
+  profileDir: async () => activeProfileDir,
   loadConfig: loadConfigCached,
   platform: process.platform,
   warn: (message) => console.warn(message)

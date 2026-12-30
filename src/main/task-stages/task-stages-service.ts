@@ -47,6 +47,7 @@ import {
   taskStagesConfigPath,
   type TaskStagesConfig
 } from './task-stages-config'
+import { setTaskStagesProfileDir } from './task-stages-claude-account-spawn'
 import { peekTaskRepo, TaskStagesGitLink, type GitRunner } from './task-stages-git-link'
 
 export const TASK_STAGES_OVERRIDES_FILE = 'task-stages-overrides.json'
@@ -116,6 +117,8 @@ export class TaskStagesService {
   private readonly gitLink: TaskStagesGitLink
 
   constructor(private readonly deps: TaskStagesServiceDeps) {
+    // The profile stays active while polling is stopped, so stop() does not clear this.
+    setTaskStagesProfileDir(deps.profileDir)
     this.snapshot = this.disabledSnapshot()
     this.gitLink = new TaskStagesGitLink({
       ...(deps.git ? { run: deps.git } : {}),

@@ -2,6 +2,7 @@ import type { BackendCoreHost } from '../../backend/core-runtime'
 import { createProfileStateStoreForStartup } from '../../persistence/profile-state/startup/profile-state-startup-authority'
 import type { ProfileStateStoreFactoryResult } from '../../persistence/profile-state/startup/profile-state-store-factory'
 import { ensureActiveOrcaProfile } from '../../orca-profiles/profile-index-store'
+import { setTaskStagesProfileDir } from '../../task-stages/task-stages-claude-account-spawn'
 import { initializeTeamCapabilities } from '../../orca-profiles/cloud-auth/initialize-team-capabilities'
 import { recordSharingAtLaunch } from '../../telemetry/consent'
 import { initOrcaProfilePaths } from '../../orca-profiles/profile-storage-paths'
@@ -109,6 +110,10 @@ export async function createOrcadProfileStateStartup(
     initOrcadHeldFenceTokenFile(profile.dataFile)
     emitOrcadProfileStateAuthoritySelected(authority)
     recordOrcadServedProfile(profile.profile.id)
+    // Borca: the plain-Node backend owns its own process state and may spawn desktop terminals.
+    if (desktopProfile) {
+      setTaskStagesProfileDir(profile.profileDirectory)
+    }
     // Restart recovery reads an existing orchestration database synchronously during construction.
     await loadOrchestrationDbClassIfPresent(result.store, userDataPath)
     return { store: result.store, authority, teamCapabilitiesKnown }
