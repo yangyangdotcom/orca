@@ -1,0 +1,137 @@
+name: Borca Pack
+
+# Manual-only: packages unsigned Borca installers for Windows and macOS. Never runs on pushes or upstream syncs.
+# Nothing is signed, notarized, or published; installers are only uploaded as run artifacts.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # pnpm must be on PATH before setup-node (same order as upstream builds).
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      # native/rust-toolchain.toml pins 1.101.0; installing from that directory selects it.
+      - name: Install Rust toolchain
+        shell: bash
+        working-directory: native
+        run: |
+          rustup toolchain install
+          echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        shell: bash
+        run: pnpm install --frozen-lockfile
+
+      # Builds out/mobile-web, which build:desktop requires; needs the separate mobile/ install.
+      - name: Install mobile dependencies
+        uses: ./.github/actions/install-mobile-dependencies
+
+      # electron-builder only publishes when asked; --publish never makes that explicit.
+      - name: Build Windows installer
+        shell: bash
+        run: pnpm build:win --publish never
+
+      - name: Verify installer exists
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(dist/*.exe)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No dist/*.exe installer was produced."
+            ls -la dist || true
+            exit 1
+          fi
+          printf 'Found: %s\n' "${files[@]}"
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: borca-windows-installer
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+          if-no-files-found: error
+
+  build-macos:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Install Rust toolchain
+        working-directory: native
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install mobile dependencies
+        uses: ./.github/actions/install-mobile-dependencies
+
+      # build:mac runs build-mac-local.mjs: unsigned, not notarized, never publishes.
+      - name: Build macOS installer
+        run: pnpm build:mac
+
+      - name: Verify installer exists
+        run: |
+          shopt -s nullglob
+          files=(dist/*.dmg)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No dist/*.dmg installer was produced."
+            ls -la dist || true
+            exit 1
+          fi
+          printf 'Found: %s\n' "${files[@]}"
+
+      - name: Upload macOS installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: borca-macos-installer
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
