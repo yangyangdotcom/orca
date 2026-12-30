@@ -23,6 +23,9 @@ export type TaskStageTaskSnapshot = {
   game: string
   task: string
   worktreePath: string | null
+  /** Orca worktree this task was matched to by path, if any. */
+  worktreeId?: string | null
+  source?: 'herdr' | 'orca'
   sessions: TaskStageSession[]
   checklist: ChecklistStep[] | null
   checklistSource: 'file' | 'agent-todos' | null
@@ -38,7 +41,12 @@ export type TaskStagesSnapshot = {
   stageIds: Record<TaskStage, string>
   tasks: TaskStageTaskSnapshot[]
   overrides: Record<string, TaskStage>
+  /** Regular-expression sources for approval requests; empty uses the engine defaults. */
+  approvalPhrases?: string[]
 }
+
+/** A board worktree the renderer asks main to read checklists for. */
+export type TaskStagesWorktreeRef = { id: string; path: string; name: string }
 
 export type TaskFlag = { kind: 'permission' | 'stalled' | 'offline'; minutes?: number } | null
 

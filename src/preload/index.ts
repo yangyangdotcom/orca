@@ -102,6 +102,8 @@ import { e2eApi } from './api/diagnostics/e2e-bridge'
 import { mobileApi } from './api/mobile/mobile-bridge'
 import { agentStatusApi } from './api/agent-status/agent-status-bridge'
 import { speechApi } from './api/speech/speech-bridge'
+import { subscribeToIpc } from './api/subscribe-to-ipc'
+import type { TaskStagesApi } from '../shared/task-stages/task-stages-api'
 
 installBrowserFindListener()
 
@@ -225,7 +227,14 @@ const api = {
   e2e: e2eApi,
   mobile: mobileApi,
   agentStatus: agentStatusApi,
-  speech: speechApi
+  speech: speechApi,
+  taskStages: {
+    snapshot: () => ipcRenderer.invoke('taskStages:snapshot'),
+    setOverride: (key, stage) => ipcRenderer.invoke('taskStages:setOverride', key, stage),
+    setWorktrees: (worktrees) => ipcRenderer.invoke('taskStages:setWorktrees', worktrees),
+    onChanged: (listener) =>
+      subscribeToIpc('taskStages:changed', (_event, snapshot) => listener(snapshot))
+  } satisfies TaskStagesApi
 } satisfies PreloadApi
 
 if (process.contextIsolated) {

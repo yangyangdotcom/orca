@@ -1,6 +1,7 @@
 import type { KeybindingOverrides } from '../../../shared/keybindings/types'
 import { AVATAR_GENERATION_IPC_CHANNELS } from '../../../shared/backend/backend-local-tools-ipc-channels'
 import { WORKSPACE_SPACE_ANALYSIS_IPC_CHANNELS } from '../../../shared/backend/backend-worktree-ipc-channels'
+import { TASK_STAGES_IPC_CHANNELS } from '../../../shared/task-stages/task-stages-api'
 import type { NativeSettingsProjection } from '../../core-desktop/native-settings-projection'
 import type { KeybindingService } from '../../keybindings/keybinding-service'
 import type { Store } from '../../persistence/loading-store/store'
@@ -172,5 +173,9 @@ export function registerLazySecondaryIpcHandlers(
       () => runtime.parts.host.accounts.getCommitMessageAgentEnvironment(),
       ipc
     )
+  })
+  registerLazyIpcHandleGroup(TASK_STAGES_IPC_CHANNELS, async (ipc) => {
+    const { registerTaskStagesHandlers } = await import('../../task-stages/task-stages-ipc')
+    registerTaskStagesHandlers(ipc)
   })
 }

@@ -1,0 +1,68 @@
+import type { IpcHandleRegistrar } from '../ipc/lazy-ipc-group'
+import {
+  TASK_STAGES_CHANGED_CHANNEL,
+  type TASK_STAGES_IPC_CHANNELS
+} from '../../shared/task-stages/task-stages-api'
+import { isTaskStage, type TaskStagesWorktreeRef } from '../../shared/task-stages/task-stages-types'
+import { writeFileAtomically } from '../filesystem/atomic-file-publication'
+import { broadcastToAllWindows } from '../host/full-window-broadcast-port'
+import { ensureActiveOrcaProfile } from '../orca-profiles/profile-index-store'
+import { mainProcessState } from '../startup/main-process-state'
+import { TaskStagesService } from './task-stages-service'
+
+const MAX_KEY_LENGTH = 512
+const MAX_WORKTREES = 2000
+
+let service: TaskStagesService | null = null
+
+function activeProfileDirectory(): string {
+  return (
+    mainProcessState.activeOrcaProfile?.profileDirectory ??
+    ensureActiveOrcaProfile().profileDirectory
+  )
+}
+
+function getService(): TaskStagesService {
+  service ??= new TaskStagesService({
+    profileDir: activeProfileDirectory(),
+    broadcast: (snapshot) => broadcastToAllWindows(TASK_STAGES_CHANGED_CHANNEL, snapshot),
+    writeFile: (path, contents) => writeFileAtomically(path, contents),
+    warn: (message) => console.warn(message)
+  })
+  return service
+}
+
+const isShortString = (value: unknown, max = MAX_KEY_LENGTH): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= max
+
+function parseWorktreeRefs(value: unknown): TaskStagesWorktreeRef[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  return value
+    .slice(0, MAX_WORKTREES)
+    .filter(
+      (w): w is TaskStagesWorktreeRef =>
+        Boolean(w) &&
+        isShortString(w.id) &&
+        isShortString(w.path, 4096) &&
+        typeof w.name === 'string' &&
+        w.name.length <= MAX_KEY_LENGTH
+    )
+    .map((w) => ({ id: w.id, path: w.path, name: w.name }))
+}
+
+export function registerTaskStagesHandlers(
+  ipc: IpcHandleRegistrar<(typeof TASK_STAGES_IPC_CHANNELS)[number]>
+): void {
+  ipc.handle('taskStages:snapshot', () => getService().getSnapshot())
+  ipc.handle('taskStages:setOverride', async (_event, key: unknown, stage: unknown) => {
+    if (!isShortString(key) || !(stage === null || isTaskStage(stage))) {
+      throw new Error('invalid task-stage override')
+    }
+    await getService().setOverride(key, stage)
+  })
+  ipc.handle('taskStages:setWorktrees', async (_event, worktrees: unknown) => {
+    await getService().setWorktrees(parseWorktreeRefs(worktrees))
+  })
+}

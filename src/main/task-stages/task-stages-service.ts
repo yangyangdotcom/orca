@@ -1,0 +1,436 @@
+import { readFile, stat } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { groupHerdrTabsIntoTasks, roleOfTabName } from '../../shared/task-stages/task-stages-roles'
+import {
+  isTaskStage,
+  type TaskStage,
+  type TaskStageSession,
+  type TaskStageTaskSnapshot,
+  type TaskStagesSnapshot,
+  type TaskStagesWorktreeRef
+} from '../../shared/task-stages/task-stages-types'
+import {
+  herdrStateToSessionState,
+  readHerdrSessions,
+  type CommandRunner,
+  type HerdrReadResult,
+  type HerdrSessionRead
+} from './herdr-bridge'
+import {
+  allowedNotesRoots,
+  expandNotesPattern,
+  readNotesFile,
+  readTaskChecklist,
+  type TaskNotesArgs
+} from './task-stages-checklist-files'
+import {
+  DEFAULT_TASK_STAGES_CONFIG,
+  loadTaskStagesConfig,
+  taskStagesConfigPath,
+  type TaskStagesConfig
+} from './task-stages-config'
+
+export const TASK_STAGES_OVERRIDES_FILE = 'task-stages-overrides.json'
+/** A task whose tabs all disappeared stays on the board this long, then is hidden. */
+const VANISHED_TASK_GRACE_MS = 15 * 60_000
+/** Working terminals' screens are sampled this often for stall detection. */
+const WORKING_SCREEN_SAMPLE_MS = 60_000
+const UNCHECKED_ITEM = /^\s*[-*+] \[ \] (.+)$/
+
+export type TaskStagesServiceDeps = {
+  profileDir: string
+  broadcast: (snapshot: TaskStagesSnapshot) => void
+  writeFile: (path: string, contents: string) => void
+  run?: CommandRunner
+  now?: () => number
+  warn?: (message: string) => void
+}
+
+type ScreenActivity = { hash: string; changedAt: number; sampledAt: number }
+
+export function normalizeTaskPath(path: string): string {
+  return path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
+
+function pathIsInside(child: string, parent: string): boolean {
+  const c = normalizeTaskPath(child)
+  const p = normalizeTaskPath(parent)
+  return c === p || c.startsWith(`${p}/`)
+}
+
+/** "xiaoyao-stats-sx-gap" in space "xiaoyao" → "stats-sx-gap". */
+export function taskNameOfStem(game: string, stem: string): string {
+  const prefix = `${game.toLowerCase()}-`
+  return stem.toLowerCase().startsWith(prefix) && stem.length > prefix.length
+    ? stem.slice(prefix.length)
+    : stem
+}
+
+/** Open "- [ ]" items naming the task; any open item counts when the game has one task. */
+export function hasOpenDecisionForTask(
+  text: string,
+  names: string[],
+  onlyTaskInGame: boolean
+): boolean {
+  const wanted = names.map((n) => n.toLowerCase()).filter((n) => n.length > 0)
+  return text.split(/\r?\n/).some((line) => {
+    const m = UNCHECKED_ITEM.exec(line)
+    if (!m) {
+      return false
+    }
+    const item = m[1]!.toLowerCase()
+    return onlyTaskInGame || wanted.some((name) => item.includes(name))
+  })
+}
+
+export class TaskStagesService {
+  private config: TaskStagesConfig = DEFAULT_TASK_STAGES_CONFIG
+  private configMtimeMs: number | null = -1
+  private worktrees: TaskStagesWorktreeRef[] = []
+  private overrides: Record<string, TaskStage> = {}
+  private overridesLoaded = false
+  private lastJson = ''
+  private snapshot: TaskStagesSnapshot
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private polling: Promise<void> | null = null
+  private stopped = false
+  private screens = new Map<string, ScreenActivity>()
+  private lastSeen = new Map<string, { task: TaskStageTaskSnapshot; seenAt: number }>()
+  private warnedShape = false
+
+  constructor(private readonly deps: TaskStagesServiceDeps) {
+    this.snapshot = this.disabledSnapshot()
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
+  private disabledSnapshot(): TaskStagesSnapshot {
+    return {
+      enabled: false,
+      generatedAt: this.now(),
+      stallMinutes: this.config.stallMinutes,
+      stageIds: this.config.stageIds,
+      tasks: [],
+      overrides: {}
+    }
+  }
+
+  start(): void {
+    this.stopped = false
+    if (!this.timer && !this.polling) {
+      void this.pollNow()
+    }
+  }
+
+  stop(): void {
+    this.stopped = true
+    if (this.timer) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
+  }
+
+  async getSnapshot(): Promise<TaskStagesSnapshot> {
+    if (!this.lastJson) {
+      await this.pollNow()
+    }
+    this.start()
+    return this.snapshot
+  }
+
+  async setWorktrees(worktrees: TaskStagesWorktreeRef[]): Promise<void> {
+    this.worktrees = worktrees
+    await this.pollNow()
+  }
+
+  async setOverride(key: string, stage: TaskStage | null): Promise<void> {
+    await this.loadOverrides()
+    const next = { ...this.overrides }
+    if (stage) {
+      next[key] = stage
+    } else {
+      delete next[key]
+    }
+    this.overrides = next
+    this.deps.writeFile(
+      join(this.deps.profileDir, TASK_STAGES_OVERRIDES_FILE),
+      `${JSON.stringify(next, null, 2)}\n`
+    )
+    this.publish({ ...this.snapshot, overrides: next })
+  }
+
+  /** Runs one poll; concurrent callers share it, so polls never overlap. */
+  pollNow(): Promise<void> {
+    if (!this.polling) {
+      if (this.timer) {
+        clearTimeout(this.timer)
+        this.timer = null
+      }
+      this.polling = this.pollOnce()
+        .catch((error: unknown) => this.deps.warn?.(`task-stages poll failed: ${String(error)}`))
+        .finally(() => {
+          this.polling = null
+          if (!this.stopped) {
+            this.timer = setTimeout(() => void this.pollNow(), this.config.pollSeconds * 1000)
+          }
+        })
+    }
+    return this.polling
+  }
+
+  private async reloadConfigIfChanged(): Promise<void> {
+    const path = taskStagesConfigPath(this.deps.profileDir)
+    let mtime: number | null = null
+    try {
+      mtime = (await stat(path)).mtimeMs
+    } catch {
+      mtime = null
+    }
+    if (mtime !== this.configMtimeMs) {
+      this.configMtimeMs = mtime
+      this.config =
+        mtime === null
+          ? DEFAULT_TASK_STAGES_CONFIG
+          : await loadTaskStagesConfig(this.deps.profileDir)
+    }
+  }
+
+  private async loadOverrides(): Promise<void> {
+    if (this.overridesLoaded) {
+      return
+    }
+    this.overridesLoaded = true
+    try {
+      const raw: unknown = JSON.parse(
+        await readFile(join(this.deps.profileDir, TASK_STAGES_OVERRIDES_FILE), 'utf8')
+      )
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        this.overrides = Object.fromEntries(
+          Object.entries(raw).filter((entry): entry is [string, TaskStage] => isTaskStage(entry[1]))
+        )
+      }
+    } catch {
+      this.overrides = {}
+    }
+  }
+
+  private async pollOnce(): Promise<void> {
+    await this.reloadConfigIfChanged()
+    if (!this.config.enabled) {
+      this.publish(this.disabledSnapshot())
+      return
+    }
+    await this.loadOverrides()
+    const herdrTasks = this.config.herdr.enabled ? await this.readHerdrTasks() : []
+    const claimed = new Set(herdrTasks.map((t) => t.worktreeId).filter(Boolean))
+    const orcaTasks = await Promise.all(
+      this.worktrees.filter((w) => !claimed.has(w.id)).map((w) => this.readWorktreeTask(w))
+    )
+    this.publish({
+      enabled: true,
+      generatedAt: this.now(),
+      stallMinutes: this.config.stallMinutes,
+      stageIds: this.config.stageIds,
+      tasks: [...herdrTasks, ...orcaTasks],
+      overrides: this.overrides,
+      approvalPhrases: this.config.approvalPhrases
+    })
+  }
+
+  private async readWorktreeTask(worktree: TaskStagesWorktreeRef): Promise<TaskStageTaskSnapshot> {
+    // Orca worktrees have no game; patterns that need {game} are skipped.
+    const checklist = await readTaskChecklist({
+      config: this.config,
+      game: '',
+      task: worktree.name,
+      worktreePath: worktree.path
+    })
+    return {
+      key: worktree.id,
+      game: '',
+      task: worktree.name,
+      worktreePath: worktree.path,
+      worktreeId: worktree.id,
+      source: 'orca',
+      sessions: [],
+      checklist: checklist?.steps ?? null,
+      checklistSource: checklist ? 'file' : null,
+      openDecisionForBen: false,
+      prMerged: false,
+      hostOnline: true
+    }
+  }
+
+  private wantsWorkingScreen(terminal: string): boolean {
+    const seen = this.screens.get(terminal)
+    return !seen || this.now() - seen.sampledAt >= WORKING_SCREEN_SAMPLE_MS
+  }
+
+  /** Latest of Herdr's status change and the last time the screen text really changed. */
+  private lastActivityOf(read: HerdrSessionRead): number | null {
+    const now = this.now()
+    const seen = this.screens.get(read.terminal)
+    let screenChangedAt = seen?.changedAt ?? null
+    if (read.screenHash) {
+      // First sight is not evidence of activity, so it starts at the status time.
+      screenChangedAt = !seen
+        ? (read.statusMs ?? now)
+        : seen.hash !== read.screenHash
+          ? now
+          : seen.changedAt
+      this.screens.set(read.terminal, {
+        hash: read.screenHash,
+        changedAt: screenChangedAt,
+        sampledAt: now
+      })
+    }
+    if (read.statusMs === null) {
+      return screenChangedAt
+    }
+    return Math.max(read.statusMs, screenChangedAt ?? 0)
+  }
+
+  private matchWorktree(
+    cwds: (string | null)[],
+    configured: string | undefined
+  ): TaskStagesWorktreeRef | null {
+    const candidates = configured ? [configured] : cwds.filter((c): c is string => Boolean(c))
+    for (const cwd of candidates) {
+      // Longest path wins so a nested task worktree beats the main checkout that contains it.
+      const hit = [...this.worktrees]
+        .sort((a, b) => b.path.length - a.path.length)
+        .find((w) => pathIsInside(cwd, w.path))
+      if (hit) {
+        return hit
+      }
+    }
+    return null
+  }
+
+  private async readHerdrTasks(): Promise<TaskStageTaskSnapshot[]> {
+    const herdr: HerdrReadResult = await readHerdrSessions(this.config, this.deps.run, {
+      readWorkingScreen: (terminal) => this.wantsWorkingScreen(terminal)
+    })
+    const now = this.now()
+    if (herdr.shapeMismatch && !this.warnedShape) {
+      this.warnedShape = true
+      this.deps.warn?.('task-stages: herdr-app ls output did not have a spaces array')
+    }
+    if (!herdr.online) {
+      return this.keepLastSeen(now, new Set(), false)
+    }
+    const byTerminal = new Map(herdr.terminals.map((t) => [t.terminal, t]))
+    for (const terminal of this.screens.keys()) {
+      if (!byTerminal.has(terminal)) {
+        this.screens.delete(terminal)
+      }
+    }
+    const groups = groupHerdrTabsIntoTasks(
+      herdr.terminals.map((t) => ({ space: t.space, tab: t.tab, terminal: t.terminal })),
+      this.config.herdr.pins,
+      this.config.roles
+    )
+    const taskCountByGame = new Map<string, number>()
+    for (const key of groups.keys()) {
+      const game = key.slice(0, key.indexOf('/'))
+      taskCountByGame.set(game, (taskCountByGame.get(game) ?? 0) + 1)
+    }
+    const tasks: TaskStageTaskSnapshot[] = []
+    for (const [key, tabs] of groups) {
+      const game = key.slice(0, key.indexOf('/'))
+      const stem = key.slice(key.indexOf('/') + 1)
+      const task = taskNameOfStem(game, stem)
+      const reads = tabs.map((t) => byTerminal.get(t.terminal)!).filter(Boolean)
+      const sessions: TaskStageSession[] = reads.map((read) => ({
+        id: read.terminal,
+        name: read.tab,
+        role: roleOfTabName(read.tab, this.config.roles),
+        state: read.live ? herdrStateToSessionState(read.state, read.permission) : 'exited',
+        lastActivityAt: this.lastActivityOf(read),
+        ...(read.lastMessage ? { lastMessage: read.lastMessage } : {})
+      }))
+      const buildCwds = reads.filter((r) => roleOfTabName(r.tab, this.config.roles) === 'build')
+      const cwds = [...buildCwds, ...reads].map((r) => r.cwd)
+      const configured = this.config.herdr.taskWorktrees[key]
+      const worktree = this.matchWorktree(cwds, configured)
+      const worktreePath = worktree?.path ?? configured ?? cwds.find(Boolean) ?? null
+      const notesArgs: TaskNotesArgs = { config: this.config, game, task, stem, worktreePath }
+      const checklist = await readTaskChecklist(notesArgs)
+      tasks.push({
+        key,
+        game,
+        task,
+        worktreePath,
+        worktreeId: worktree?.id ?? null,
+        source: 'herdr',
+        sessions,
+        checklist: checklist?.steps ?? null,
+        checklistSource: checklist ? 'file' : null,
+        openDecisionForBen: await this.readOpenDecision(
+          notesArgs,
+          [task, stem],
+          taskCountByGame.get(game) === 1
+        ),
+        prMerged: false,
+        hostOnline: true
+      })
+    }
+    for (const t of tasks) {
+      this.lastSeen.set(t.key, { task: t, seenAt: now })
+    }
+    return [...tasks, ...this.keepLastSeen(now, new Set(tasks.map((t) => t.key)), true)]
+  }
+
+  /** Tasks missing from this poll: closed tabs keep their card for a grace period. */
+  private keepLastSeen(
+    now: number,
+    present: Set<string>,
+    online: boolean
+  ): TaskStageTaskSnapshot[] {
+    const out: TaskStageTaskSnapshot[] = []
+    for (const [key, { task, seenAt }] of this.lastSeen) {
+      if (present.has(key)) {
+        continue
+      }
+      if (online && now - seenAt > VANISHED_TASK_GRACE_MS) {
+        this.lastSeen.delete(key)
+        continue
+      }
+      out.push({
+        ...task,
+        hostOnline: online,
+        // Offline keeps the last known states so the card stays put; closed tabs read as exited.
+        sessions: online ? task.sessions.map((s) => ({ ...s, state: 'exited' })) : task.sessions
+      })
+    }
+    return out
+  }
+
+  private async readOpenDecision(
+    args: TaskNotesArgs,
+    names: string[],
+    onlyTaskInGame: boolean
+  ): Promise<boolean> {
+    const roots = allowedNotesRoots(args)
+    for (const pattern of this.config.decisions.patterns) {
+      const path = expandNotesPattern(pattern, args)
+      const text = path ? await readNotesFile(resolve(path), roots) : null
+      if (text && hasOpenDecisionForTask(text, names, onlyTaskInGame)) {
+        return true
+      }
+    }
+    return false
+  }
+
+  private publish(snapshot: TaskStagesSnapshot): void {
+    const json = JSON.stringify({ ...snapshot, generatedAt: 0 })
+    this.snapshot = snapshot
+    if (json === this.lastJson) {
+      return
+    }
+    this.lastJson = json
+    this.deps.broadcast(snapshot)
+  }
+}

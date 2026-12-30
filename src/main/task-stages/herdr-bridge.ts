@@ -15,6 +15,7 @@ import {
   type HerdrTerminalDetail
 } from './herdr-commands'
 import {
+  screenActivityHash,
   screenLastMessage,
   screenShowsPermissionPrompt,
   DEFAULT_PERMISSION_SCREEN_PATTERNS
@@ -27,7 +28,12 @@ export type { HerdrTerminal, HerdrTerminalDetail }
 export type CommandRunner = (invocation: HerdrInvocation, timeoutMs: number) => Promise<string>
 
 export type HerdrSessionRead = HerdrTerminal &
-  HerdrTerminalDetail & { permission: boolean; lastMessage?: string }
+  HerdrTerminalDetail & { permission: boolean; lastMessage?: string; screenHash?: string }
+
+export type HerdrReadOptions = {
+  /** Working terminals' screens are read only when this says so (stall detection is slow-paced). */
+  readWorkingScreen?: (terminal: string) => boolean
+}
 
 export type HerdrReadResult = {
   online: boolean
@@ -100,7 +106,8 @@ async function mapLimit<T, R>(
 
 export async function readHerdrSessions(
   config: TaskStagesConfig,
-  run: CommandRunner = defaultRunner
+  run: CommandRunner = defaultRunner,
+  options: HerdrReadOptions = {}
 ): Promise<HerdrReadResult> {
   const herdr = config.herdr
   const settings: HerdrCommandSettings = {
@@ -144,16 +151,21 @@ export async function readHerdrSessions(
     }
     let permission = false
     let lastMessage: string | undefined
-    if (detail.live && detail.state !== 'working') {
+    let screenHash: string | undefined
+    const working = detail.state === 'working'
+    if (detail.live && (!working || options.readWorkingScreen?.(terminal.terminal))) {
       try {
         const screen = await exec(hcReadInvocation(settings, terminal.terminal, herdr.screenLines))
-        permission = screenShowsPermissionPrompt(screen, patterns)
-        lastMessage = screenLastMessage(screen)
+        screenHash = screenActivityHash(screen)
+        if (!working) {
+          permission = screenShowsPermissionPrompt(screen, patterns)
+          lastMessage = screenLastMessage(screen)
+        }
       } catch {
         // Screen text only refines the flag; missing it is not an error.
       }
     }
-    return { ...terminal, ...detail, permission, lastMessage }
+    return { ...terminal, ...detail, permission, lastMessage, screenHash }
   })
   return { online: true, shapeMismatch: false, terminals }
 }
