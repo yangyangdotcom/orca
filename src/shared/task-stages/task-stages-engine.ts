@@ -5,6 +5,7 @@ import type {
   TaskStageSession,
   TaskStageTaskSnapshot
 } from './task-stages-types'
+import { decidePrDone } from './task-stages-pr-done'
 
 /** Task-level approvals (push, PR, merge, deploy) Ben must answer; tool permission prompts are flags. */
 export const DEFAULT_APPROVAL_PATTERNS: readonly RegExp[] = [
@@ -102,8 +103,16 @@ export function decideTaskStage(input: {
   if (current === 'done') {
     return { stage: 'done', reason: 'already done' }
   }
-  if (task.prMerged) {
+  if (
+    task.prMerged &&
+    // Same guard as decidePrDone: a tab still working or waiting on permission means work continues.
+    !task.sessions.some((x) => x.state === 'working' || x.state === 'permission')
+  ) {
     return { stage: 'done', reason: 'PR merged' }
+  }
+  const prDone = decidePrDone(task)
+  if (prDone) {
+    return prDone
   }
   const next = decideForwardStage(
     task,

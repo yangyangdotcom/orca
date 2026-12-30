@@ -7,6 +7,7 @@ import type {
   TaskStageTaskSnapshot
 } from '../../../shared/task-stages/task-stages-types'
 import type { WorkItemMatchInput } from '../../../shared/task-stages/task-stages-work-item-match'
+import { githubRepoNameOfUrl } from '../../../shared/task-stages/task-stages-pr-link'
 import {
   compileApprovalPatterns,
   computeTaskStageCard,
@@ -26,6 +27,8 @@ export function deriveTaskPageHerdrCards(args: {
   /** Stage the task is in now (stored worktree status, or the last decided stage); null if none. */
   currentStageOf: (task: TaskStageTaskSnapshot) => TaskStage | null
   now: number
+  /** Adds renderer-side inputs (matched PR, Orca's merged flag) before the stage is decided. */
+  enrichTask?: (task: TaskStageTaskSnapshot) => TaskStageTaskSnapshot
 }): TaskStageCardModel[] {
   const { snapshot, localOverrides, resolved, now } = args
   if (!snapshot.enabled) {
@@ -36,7 +39,7 @@ export function deriveTaskPageHerdrCards(args: {
     .filter((task) => task.source === 'herdr')
     .map((task) =>
       computeTaskStageCard({
-        task,
+        task: args.enrichTask ? args.enrichTask(task) : task,
         current: args.currentStageOf(task),
         override: effectiveTaskStageOverride({ snapshot, localOverrides }, task.key),
         resolved,
@@ -69,11 +72,7 @@ export function linearIssueHerdrInput(
   }
 }
 
-/** "owner/repo" from a GitHub issue or PR URL. */
-export function githubRepoNameOfUrl(url: string | undefined): string | undefined {
-  const match = url ? /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/(?:pull|issues)\/\d+/.exec(url) : null
-  return match?.[1]
-}
+export { githubRepoNameOfUrl }
 
 export function githubItemHerdrInput(
   item: Pick<GitHubWorkItem, 'type' | 'number' | 'title' | 'branchName' | 'url'>,

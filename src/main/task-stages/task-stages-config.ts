@@ -33,6 +33,14 @@ export type TaskStagesHerdrConfig = {
   screenLines: number
 }
 
+/** Read-only links from Herdr tasks to local git repos/worktrees (task-stages-git-link.ts). */
+export type TaskStagesGitConfig = {
+  /** On by default whenever task-stages is enabled; false turns every git read off. */
+  enabled: boolean
+  /** Task key ("mayou/brade", "mac-mini:mayou/brade") or space ("mayou") → local repo path. */
+  repoPaths: Record<string, string>
+}
+
 export type TaskStagesConfig = {
   enabled: boolean
   stallMinutes: number
@@ -46,6 +54,7 @@ export type TaskStagesConfig = {
   /** Regular-expression sources; empty uses the engine's built-in approval phrases. */
   approvalPhrases: string[]
   herdr: TaskStagesHerdrConfig
+  git: TaskStagesGitConfig
 }
 
 export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
@@ -82,7 +91,8 @@ export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
     workItemLinks: {},
     permissionPatterns: [],
     screenLines: DEFAULT_HC_READ_LINES
-  }
+  },
+  git: { enabled: true, repoPaths: {} }
 }
 
 type Raw = Record<string, unknown>
@@ -158,6 +168,16 @@ function normalizeHerdr(value: unknown): TaskStagesHerdrConfig {
   }
 }
 
+function normalizeGit(value: unknown): TaskStagesGitConfig {
+  const raw = asRecord(value) ?? {}
+  return {
+    enabled: raw.enabled !== false,
+    repoPaths: Object.fromEntries(
+      Object.entries(strMap(raw.repoPaths)).filter(([, path]) => path.trim() !== '')
+    )
+  }
+}
+
 export function normalizeTaskStagesConfig(rawValue: unknown): TaskStagesConfig {
   const raw = asRecord(rawValue)
   if (!raw) {
@@ -184,7 +204,8 @@ export function normalizeTaskStagesConfig(rawValue: unknown): TaskStagesConfig {
       build: strList(roles.build, d.roles.build)
     },
     approvalPhrases: validRegexSources(strList(raw.approvalPhrases, [])),
-    herdr: normalizeHerdr(raw.herdr)
+    herdr: normalizeHerdr(raw.herdr),
+    git: normalizeGit(raw.git)
   }
 }
 

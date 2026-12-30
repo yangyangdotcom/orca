@@ -1,5 +1,5 @@
 import { readFile, stat } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import {
   groupHerdrTabsIntoTasks,
   parseTaskGroupKey,
@@ -37,9 +37,7 @@ import {
   type HerdrInvocation
 } from './herdr-commands'
 import {
-  allowedNotesRoots,
-  expandNotesPattern,
-  readNotesFile,
+  readOpenDecision,
   readTaskChecklist,
   type TaskNotesArgs
 } from './task-stages-checklist-files'
@@ -49,13 +47,13 @@ import {
   taskStagesConfigPath,
   type TaskStagesConfig
 } from './task-stages-config'
+import { peekTaskRepo, TaskStagesGitLink, type GitRunner } from './task-stages-git-link'
 
 export const TASK_STAGES_OVERRIDES_FILE = 'task-stages-overrides.json'
 /** A task whose tabs all disappeared stays on the board this long, then is hidden. */
 const VANISHED_TASK_GRACE_MS = 15 * 60_000
 /** Working terminals' screens are sampled this often for stall detection. */
 const WORKING_SCREEN_SAMPLE_MS = 60_000
-const UNCHECKED_ITEM = /^\s*[-*+] \[ \] (.+)$/
 /** After typing into a tab, poll again soon so its state pill catches up. */
 const INPUT_REPOLL_MS = 1_500
 
@@ -64,6 +62,8 @@ export type TaskStagesServiceDeps = {
   broadcast: (snapshot: TaskStagesSnapshot) => void
   writeFile: (path: string, contents: string) => void
   run?: CommandRunner
+  /** Read-only git runner for repo links; defaults to Orca's git runner. */
+  git?: GitRunner
   /** Starts `herdr-app` (no args) without waiting for it: the GUI may keep running. */
   raise?: (invocation: HerdrInvocation) => Promise<void>
   now?: () => number
@@ -93,23 +93,6 @@ export function taskNameOfStem(game: string, stem: string): string {
     : stem
 }
 
-/** Open "- [ ]" items naming the task; any open item counts when the game has one task. */
-export function hasOpenDecisionForTask(
-  text: string,
-  names: string[],
-  onlyTaskInGame: boolean
-): boolean {
-  const wanted = names.map((n) => n.toLowerCase()).filter((n) => n.length > 0)
-  return text.split(/\r?\n/).some((line) => {
-    const m = UNCHECKED_ITEM.exec(line)
-    if (!m) {
-      return false
-    }
-    const item = m[1]!.toLowerCase()
-    return onlyTaskInGame || wanted.some((name) => item.includes(name))
-  })
-}
-
 function errorMessage(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).slice(0, 300)
 }
@@ -130,9 +113,16 @@ export class TaskStagesService {
   private warnedShape = false
   /** Terminals in the latest successful Herdr poll and their state: the only input targets. */
   private knownTerminals = new Map<string, SessionState>()
+  private readonly gitLink: TaskStagesGitLink
 
   constructor(private readonly deps: TaskStagesServiceDeps) {
     this.snapshot = this.disabledSnapshot()
+    this.gitLink = new TaskStagesGitLink({
+      ...(deps.git ? { run: deps.git } : {}),
+      ...(deps.now ? { now: deps.now } : {}),
+      // A background git read changed a card: poll again now instead of waiting a full cycle.
+      onUpdate: () => void (this.stopped ? undefined : this.pollNow())
+    })
   }
 
   private now(): number {
@@ -476,6 +466,15 @@ export class TaskStagesService {
       const worktreePath = worktree?.path ?? configured ?? cwds.find(Boolean) ?? null
       const notesArgs: TaskNotesArgs = { config: this.config, game, task, stem, worktreePath }
       const checklist = await readTaskChecklist(notesArgs)
+      const repo = peekTaskRepo(this.gitLink, this.config, {
+        key,
+        game,
+        task,
+        stem,
+        machine,
+        worktreePath: worktree?.path ?? configured ?? null,
+        cwds: cwds.filter((c): c is string => Boolean(c))
+      })
       tasks.push({
         key,
         game,
@@ -487,16 +486,18 @@ export class TaskStagesService {
         sessions,
         checklist: checklist?.steps ?? null,
         checklistSource: checklist ? 'file' : null,
-        openDecisionForBen: await this.readOpenDecision(
+        openDecisionForBen: await readOpenDecision(
           notesArgs,
           [task, stem],
           taskCountByGame.get(key.slice(0, key.indexOf('/'))) === 1
         ),
         prMerged: false,
         // Only this task goes offline when all its terminals sit on an unreachable machine.
-        hostOnline: !(reads.length > 0 && reads.every((r) => r.unreachable))
+        hostOnline: !(reads.length > 0 && reads.every((r) => r.unreachable)),
+        ...(repo ? { repo } : {})
       })
     }
+    this.gitLink.retain(new Set(tasks.map((t) => t.key)))
     for (const t of tasks) {
       this.lastSeen.set(t.key, { task: t, seenAt: now })
     }
@@ -526,22 +527,6 @@ export class TaskStagesService {
       })
     }
     return out
-  }
-
-  private async readOpenDecision(
-    args: TaskNotesArgs,
-    names: string[],
-    onlyTaskInGame: boolean
-  ): Promise<boolean> {
-    const roots = allowedNotesRoots(args)
-    for (const pattern of this.config.decisions.patterns) {
-      const path = expandNotesPattern(pattern, args)
-      const text = path ? await readNotesFile(resolve(path), roots) : null
-      if (text && hasOpenDecisionForTask(text, names, onlyTaskInGame)) {
-        return true
-      }
-    }
-    return false
   }
 
   private publish(snapshot: TaskStagesSnapshot): void {

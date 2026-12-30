@@ -17,6 +17,8 @@ import {
   type SessionState,
   type TaskFlag,
   type TaskStage,
+  type TaskStagePrLink,
+  type TaskStageRepoStatus,
   type TaskStageSession,
   type TaskStageTaskSnapshot
 } from '../../../shared/task-stages/task-stages-types'
@@ -117,6 +119,10 @@ export type TaskStageCardModel = {
   flag: TaskFlag
   steps: ChecklistStep[] | null
   override: TaskStage | null
+  /** Linked local repo/worktree state (read-only, from main); absent when not linked. */
+  repo?: TaskStageRepoStatus
+  /** Matched GitHub PR; absent when none is known. */
+  pr?: TaskStagePrLink
 }
 
 export function computeTaskStageCard(args: {
@@ -156,6 +162,8 @@ export function computeTaskStageCard(args: {
     writable: changed && decision.reason !== 'no signal' && resolved[decision.stage] !== null,
     flag: decideTaskFlag({ task, now: args.now, stallMinutes: args.stallMinutes }),
     steps: task.checklist,
-    override
+    override,
+    ...(task.repo ? { repo: task.repo } : {}),
+    ...(task.pr ? { pr: task.pr } : {})
   }
 }

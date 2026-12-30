@@ -3,6 +3,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import type { HerdrTabSummary, SessionState } from '../../../shared/task-stages/task-stages-types'
 import type { TaskStageCardModel } from './task-stage-card-model'
 import { HerdrPermissionButtons, HerdrReplyBox } from './HerdrTabInputControls'
+import { HerdrRepoPrLine } from './HerdrRepoPrLine'
 import { TaskStageFlagBadge } from './TaskStageFlagBadge'
 import { TaskStageStepStrip } from './TaskStageStepStrip'
 
@@ -163,6 +164,11 @@ export function HerdrTaskCard({
         <span className="block truncate px-2.5 pb-1.5 pt-0.5 text-3xs text-muted-foreground">
           {t('taskStages.herdrCard.tabs', 'Herdr · {{tabs}}', { tabs: card.tabNames.join(', ') })}
         </span>
+        {!expanded && (card.repo || card.pr) ? (
+          <span className="-mt-1 block px-2.5 pb-1.5">
+            <HerdrRepoPrLine repo={card.repo} pr={card.pr} />
+          </span>
+        ) : null}
       </button>
       {showStrip ? (
         <div className="-mt-1">
@@ -175,6 +181,11 @@ export function HerdrTaskCard({
           data-task-stages-herdr-details=""
           className="border-t border-dashed border-worktree-sidebar-border px-2.5 py-1.5"
         >
+          {card.repo || card.pr ? (
+            <div className="mb-1">
+              <HerdrRepoPrLine repo={card.repo} pr={card.pr} detailed />
+            </div>
+          ) : null}
           <ul className="space-y-0.5">
             {tabs.map((tab) => (
               <li

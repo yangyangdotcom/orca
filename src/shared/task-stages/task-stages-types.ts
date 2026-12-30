@@ -35,6 +35,42 @@ export type TaskStageTaskSnapshot = {
   openDecisionForBen: boolean
   prMerged: boolean
   hostOnline: boolean
+  /** Read-only git state of the task's local repo/worktree (main, task-stages-git-link.ts). */
+  repo?: TaskStageRepoStatus | null
+  /** GitHub PR matched in the renderer from data Orca already has; main never sets it. */
+  pr?: TaskStagePrLink | null
+}
+
+/** How the repo/worktree of a Herdr task was found. */
+export type TaskStageRepoSource = 'config' | 'worktree' | 'cwd' | 'folder'
+
+export type TaskStageRepoStatus = {
+  path: string
+  /** Current branch; null when HEAD is detached. */
+  branch: string | null
+  /** Lines of `git status --porcelain` (changed, staged and untracked entries). */
+  dirty: number
+  /** Staged plus unstaged `git diff --shortstat` totals. */
+  insertions: number
+  deletions: number
+  /** Commits ahead of / behind the upstream; null when no upstream is configured. */
+  ahead: number | null
+  behind: number | null
+  source: TaskStageRepoSource
+}
+
+export type TaskStagePrState = 'open' | 'draft' | 'merged' | 'closed'
+export type TaskStagePrChecks = 'passing' | 'failing' | 'pending' | null
+
+export type TaskStagePrLink = {
+  number: number
+  title: string
+  url: string
+  state: TaskStagePrState
+  checks: TaskStagePrChecks
+  branch?: string
+  /** ISO time GitHub last updated the PR, for picking the newest of several matches. */
+  updatedAt?: string
 }
 
 export type TaskStagesSnapshot = {

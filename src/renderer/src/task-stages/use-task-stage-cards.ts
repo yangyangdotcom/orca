@@ -13,8 +13,10 @@ import type {
   ChecklistStep,
   TaskFlag,
   TaskStage,
+  TaskStagePrLink,
   TaskStageSession
 } from '../../../shared/task-stages/task-stages-types'
+import { prChecksOfStatus } from '../../../shared/task-stages/task-stages-pr-link'
 import { orcaSessionOfAgentStatus } from './task-stage-card-model'
 import { useTaskStagesStore } from './task-stages-store'
 
@@ -39,15 +41,33 @@ export function readOrcaSessions(
   return sessions
 }
 
-export function readPrMerged(state: AppState, worktree: Worktree): boolean {
+function readWorktreePrDisplay(state: AppState, worktree: Worktree) {
   const repo = state.repos.find((r) => r.id === worktree.repoId)
   const keys = getWorktreeReviewCacheKeys(worktree, repo, state.settings)
-  const { prDisplay } = deriveWorktreeCardPrDisplay(
+  return deriveWorktreeCardPrDisplay(
     worktree,
     state.hostedReviewCache[keys.hostedReviewCacheKey],
     state.prCache[keys.prCacheKey]
-  )
-  return prDisplay?.state === 'merged'
+  ).prDisplay
+}
+
+export function readPrMerged(state: AppState, worktree: Worktree): boolean {
+  return readWorktreePrDisplay(state, worktree)?.state === 'merged'
+}
+
+/** The GitHub PR Orca's own worktree card shows (same caches, no request), as a card PR link. */
+export function readWorktreePrLink(state: AppState, worktree: Worktree): TaskStagePrLink | null {
+  const display = readWorktreePrDisplay(state, worktree)
+  if (!display || display.provider !== 'github' || !display.state || !display.url) {
+    return null
+  }
+  return {
+    number: display.number,
+    title: display.title,
+    url: display.url,
+    state: display.state,
+    checks: prChecksOfStatus(display.status)
+  }
 }
 
 export type TaskStageCardView = {

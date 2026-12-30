@@ -23,6 +23,7 @@ import {
   useTaskStagesStore
 } from './task-stages-store'
 import { readOrcaSessions, readPrMerged } from './use-task-stage-cards'
+import { herdrPrsByTaskKey, withTaskPr } from './task-stage-pr-links'
 import { useHerdrLaneCards } from './use-herdr-lane-cards'
 
 const TICK_MS = 5_000
@@ -115,6 +116,7 @@ function createTaskStageWriter() {
     const resolved = resolveStageStatusIds(snapshot.stageIds, statuses)
     const approvalPatterns = compileApprovalPatterns(snapshot.approvalPhrases)
     const now = Date.now()
+    const prs = herdrPrsByTaskKey(app, snapshot)
     const tasksByWorktreeId = new Map<string, TaskStageTaskSnapshot>()
     const herdrOnly: TaskStageTaskSnapshot[] = []
     for (const task of snapshot.tasks) {
@@ -132,11 +134,16 @@ function createTaskStageWriter() {
         continue
       }
       const base = tasksByWorktreeId.get(worktree.id) ?? orcaOnlyTask(worktree)
-      const task: TaskStageTaskSnapshot = {
-        ...base,
-        sessions: [...base.sessions, ...readOrcaSessions(app, worktree.id, snapshot.roles)],
-        prMerged: base.prMerged || readPrMerged(app, worktree)
-      }
+      const task: TaskStageTaskSnapshot = withTaskPr(
+        {
+          ...base,
+          sessions: [...base.sessions, ...readOrcaSessions(app, worktree.id, snapshot.roles)],
+          prMerged: base.prMerged || readPrMerged(app, worktree)
+        },
+        app,
+        prs,
+        worktree
+      )
       const storedId = getWorkspaceStatus(worktree, statuses)
       const current = stageOfStatusId(storedId, resolved)
       const settled = observeStoredStatus(worktree.id, task.key, storedId, current)
@@ -173,7 +180,7 @@ function createTaskStageWriter() {
 
     const herdrCards = herdrOnly.map((task) => {
       const model = computeTaskStageCard({
-        task,
+        task: withTaskPr(task, app, prs, undefined),
         current: herdrStages.get(task.key) ?? null,
         override: effectiveTaskStageOverride(useTaskStagesStore.getState(), task.key),
         resolved,

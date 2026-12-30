@@ -62,7 +62,8 @@ Cards in any other column (a status you added for something else) are never move
     "pins": {},
     "permissionPatterns": [],
     "screenLines": 25
-  }
+  },
+  "git": { "enabled": true, "repoPaths": {} }
 }
 ```
 
@@ -84,6 +85,8 @@ Cards in any other column (a status you added for something else) are never move
 | `herdr.taskWorktrees`        | Task key (`"<space>/<stem>"`) → worktree path, when the sessions' cwd does not identify the Orca worktree.                                                                                                                                                                               |
 | `herdr.pins`                 | `"<space>/<tab>"` → task key, for game-level tabs (`"lele/lele-client": "lele/lele-ui"`). Unpinned game-level tabs join the game's only task, or form a task named after the game.                                                                                                       |
 | `herdr.permissionPatterns`   | Regular expressions matched against the last screen lines; empty uses the built-ins.                                                                                                                                                                                                     |
+| `git.enabled`                | Read-only repo links on Herdr cards (section 7). On unless set to `false`.                                                                                                                                                                                                               |
+| `git.repoPaths`              | Task key (`"mayou/mayou-brade"`, `"mac-mini:mayou/mayou-brade"`), `"<space>/<task>"` or space (`"mayou"`) → local repo or worktree path. Wins over the automatic lookup.                                                                                                                 |
 
 Manual stage changes (dragging a card) are saved in `task-stages-overrides.json` next to the config, not in worktree metadata. A card with a manual stage shows a **Manual** chip; click it to follow the automatic stage again.
 
@@ -92,7 +95,7 @@ Manual stage changes (dragging a card) are saved in `task-stages-overrides.json`
 The engine (`src/shared/task-stages/task-stages-engine.ts`) runs for each card; first match wins:
 
 1. Manual override.
-2. **Done**: PR merged (Orca's review cache), or every checklist step done and every session closed while the card was in Review or Needs you. Done never moves back automatically.
+2. **Done**: PR merged (Orca's review cache), or the task's matched GitHub PR (section 7) is merged while none of its tabs is working or waiting on a permission prompt (reason `PR #123 merged`), or every checklist step done and every session closed while the card was in Review or Needs you. Done never moves back automatically.
 3. **Needs you** (only while no build or review session is working): an open decision for Ben in the decisions file, or a finished session asking Ben to approve a push/PR/merge/deploy, or every step done with the review finished.
 4. **Review**: a review session is working, or one has started after Build.
 5. **Build**: a build session has started, or a checklist step is ticked or in progress.
@@ -169,3 +172,19 @@ Everything below was modeled on `/workspace/herdr-migrate/app.txt`, `hc-help.txt
 13. **Command cost**: each command has a 5 s timeout; `hc get` runs for every terminal (4 at a time) and `hc read` for every non-working terminal on every poll, except idle plain shells: when `ls` gives `app`/`status` and the app is empty or a shell (`pwsh`, `powershell`, `cmd`, `sh`, `bash`, `zsh`, `fish`), the status is empty or `idle`, and the tab is unnamed (numeric or the space name), neither command runs. Agent apps, any other status, named tabs, and legacy `ls` output without `app`/`status` keys are still polled. Skipped shells are not counted as failed calls, so they never mark a machine offline, and a machine with only skipped shells stays reachable unless `ls` marks it down. With many tabs over the mesh, raise `pollSeconds`.
 14. **Answering from a card** (not run against a real hc): `hc keys <t> 1` / `2` picks that option of Claude Code's numbered dialog and `esc` declines it; `hc keys` works on a blocked terminal (the hc manual uses it for a trust dialog); `hc send` pastes, presses Enter and exits without waiting, within 15 s; its exit codes are 9 blocked, 10 status mismatch, 11 finished.
 15. **Windows execution**: `herdr-app.exe` and `hc.exe` are real executables (Orca's command runner also handles `.cmd` shims).
+
+## 7. Repo links and PR status on Herdr cards
+
+Herdr cards (board and Tasks-tab detail pane) show the task's local checkout on the collapsed card and in the expanded view: branch, `N changed` (lines of `git status --porcelain`) or `clean`, `+ins -del` (staged plus unstaged `git diff --shortstat`), `↑ahead ↓behind` when the branch has an upstream, and a PR pill: **Open**, **Draft**, **Checks passing**, **Checks failing**, **Merged** or **Closed**.
+
+**Git access is read-only.** Main (`src/main/task-stages/task-stages-git-link.ts`) only runs `git status --porcelain`, `git rev-parse --abbrev-ref HEAD`, `git diff --shortstat`, `git diff --cached --shortstat`, `git rev-list --left-right --count @{upstream}...HEAD` and `git worktree list --porcelain`; any other argv is refused before spawning. It uses Orca's git runner (argv, no shell, fsmonitor off) with optional locks off, so `status` never rewrites the index; it never fetches, checks out, or creates, moves or removes worktrees. Each read has a 4 s timeout, at most two git processes run at once, and results are cached for 20 s (folder discovery 30 s). Polls never wait for git: a card shows the last result and picks up a new one on the next poll.
+
+Which checkout belongs to a task, first match wins:
+
+1. `git.repoPaths` (full task key, then `<space>/<task>`, then the space).
+2. The Orca worktree the task drives (or its `herdr.taskWorktrees` path), if it is a git checkout.
+3. Folders directly under `dlRoot` named after the space or `<space>-…` (`mayou`, `mayou-client`) that hold `.git`, plus every worktree `git worktree list` reports for them. Among those: one containing a session's working folder; else the single one whose branch names the task (e.g. `feature/20261201-brade-v0.1` for task `brade`); else the only checkout of the game. Several matches, or several checkouts and no match, link nothing rather than guess.
+
+Tasks on another Herdr machine (`mac-mini`, …), and every task when `herdr.commandPrefix` runs Herdr elsewhere, have their folders on that computer, so steps 2–3 are skipped for them. Only a `git.repoPaths` entry links them, and for another machine it must use a machine-qualified key (`"mac-mini:mayou"`), so a plain `"mayou"` never points a mac-mini task at this computer's clone.
+
+**PR status** comes only from data Orca already has; nothing new is requested from GitHub. The renderer (`src/renderer/src/task-stages/task-stage-pr-links.ts`, rules in `src/shared/task-stages/task-stages-pr-link.ts`) uses the PR that the task's Orca worktree card shows, else the cached GitHub PR lists of the Tasks tab: a PR whose head branch is the branch checked out in the linked repo (not `main`/`master`/…), else the PR the Tasks-tab matcher assigns to the task (`herdr.workItemLinks`, number, branch stem). With several matches an open or draft PR wins over a merged one, then the newest. PRs Orca has never listed (e.g. merged PRs when the Tasks tab only lists open ones) are unknown, so their task is not auto-Done.

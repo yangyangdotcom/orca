@@ -28,7 +28,24 @@ const base: TaskStageCardModel = {
     { label: 'Wire server handler', state: 'in-progress' },
     { label: 'Client UI', state: 'todo' }
   ],
-  override: null
+  override: null,
+  repo: {
+    path: 'C:/Users/User/Documents/DL/xiaoyao-wt/stats-sx-gap',
+    branch: 'feature/20261201-stats-sx-gap',
+    dirty: 3,
+    insertions: 42,
+    deletions: 7,
+    ahead: 2,
+    behind: 0,
+    source: 'folder'
+  },
+  pr: {
+    number: 128,
+    title: 'Stats: fix SX gap decoding',
+    url: 'https://github.com/example/xiaoyao/pull/128',
+    state: 'open',
+    checks: 'passing'
+  }
 }
 
 const MOCK_OUTPUT = [
@@ -75,7 +92,9 @@ export const herdrCards = defineFixture({
               { terminal: 't3', tab: 'lele-server', role: 'build', state: 'unknown' }
             ],
             flag: { kind: 'permission' },
-            steps: null
+            steps: null,
+            repo: { ...base.repo!, branch: 'lele-ui', dirty: 0, insertions: 0, deletions: 0 },
+            pr: { ...base.pr!, number: 77, checks: 'failing' }
           },
           {
             ...base,
@@ -84,7 +103,9 @@ export const herdrCards = defineFixture({
             task: 'stats',
             tabNames: ['zhangxin-stats-align'],
             tabs: [{ terminal: 't7', tab: 'zhangxin-stats-align', role: 'plan', state: 'working' }],
-            flag: { kind: 'stalled', minutes: 15 }
+            flag: { kind: 'stalled', minutes: 15 },
+            repo: undefined,
+            pr: undefined
           },
           {
             ...base,
@@ -93,8 +114,11 @@ export const herdrCards = defineFixture({
             task: 'rules',
             tabNames: ['jinbaolai-rules'],
             tabs: [{ terminal: 't8', tab: 'jinbaolai-rules', role: 'build', state: 'done' }],
-            stage: 'review',
-            flag: { kind: 'offline' }
+            stage: 'done',
+            reason: 'PR #91 merged',
+            flag: { kind: 'offline' },
+            repo: undefined,
+            pr: { ...base.pr!, number: 91, state: 'merged', checks: null }
           }
         ]}
       />

@@ -155,6 +155,50 @@ describe('deriveTaskPageHerdrCards', () => {
     })
     expect(matchWorkItemToHerdrCard(input, cards)?.card.key).toBe('mayou/mayou-144-zen')
   })
+  it('decides from enriched tasks: a merged PR marks an idle task Done, repo and PR reach the card', () => {
+    const repo = {
+      path: 'C:/DL/mayou',
+      branch: 'feature/144-zen',
+      dirty: 2,
+      insertions: 5,
+      deletions: 1,
+      ahead: 1,
+      behind: 0,
+      source: 'folder' as const
+    }
+    const merged = {
+      number: 9,
+      title: 'Zen',
+      url: 'https://github.com/o/mayou/pull/9',
+      state: 'merged' as const,
+      checks: 'passing' as const
+    }
+    const idle = task({ repo })
+    idle.sessions = idle.sessions.map((s) => ({ ...s, state: 'idle' as const }))
+    const busy = task({ key: 'mayou/mayou-145-zen', repo })
+    const cards = deriveTaskPageHerdrCards({
+      snapshot: snapshot([idle, busy]),
+      localOverrides: {},
+      resolved,
+      currentStageOf: () => 'review',
+      now: NOW,
+      enrichTask: (t) => ({ ...t, pr: merged })
+    })
+    expect(cards[0]).toMatchObject({ stage: 'done', reason: 'PR #9 merged', repo, pr: merged })
+    expect(cards[0]!.statusId).toBe('completed')
+    // A working tab keeps it out of Done.
+    expect(cards[1]!.stage).not.toBe('done')
+    // Without enrichment nothing changes and the card carries no PR.
+    const plain = deriveTaskPageHerdrCards({
+      snapshot: snapshot([idle]),
+      localOverrides: {},
+      resolved,
+      currentStageOf: () => 'review',
+      now: NOW
+    })
+    expect(plain[0]!.stage).toBe('review')
+    expect(plain[0]!.pr).toBeUndefined()
+  })
 })
 
 describe('mostActiveHerdrTab', () => {

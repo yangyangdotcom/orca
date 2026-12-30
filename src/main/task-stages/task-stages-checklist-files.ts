@@ -107,3 +107,39 @@ export async function readTaskChecklist(
   }
   return null
 }
+
+const UNCHECKED_ITEM = /^\s*[-*+] \[ \] (.+)$/
+
+/** Open "- [ ]" items naming the task; any open item counts when the game has one task. */
+export function hasOpenDecisionForTask(
+  text: string,
+  names: string[],
+  onlyTaskInGame: boolean
+): boolean {
+  const wanted = names.map((n) => n.toLowerCase()).filter((n) => n.length > 0)
+  return text.split(/\r?\n/).some((line) => {
+    const m = UNCHECKED_ITEM.exec(line)
+    if (!m) {
+      return false
+    }
+    const item = m[1]!.toLowerCase()
+    return onlyTaskInGame || wanted.some((name) => item.includes(name))
+  })
+}
+
+/** True when a decisions file (config.decisions.patterns) has an open item for the task. */
+export async function readOpenDecision(
+  args: TaskNotesArgs,
+  names: string[],
+  onlyTaskInGame: boolean
+): Promise<boolean> {
+  const roots = allowedNotesRoots(args)
+  for (const pattern of args.config.decisions.patterns) {
+    const path = expandNotesPattern(pattern, args)
+    const text = path ? await readNotesFile(resolve(path), roots) : null
+    if (text && hasOpenDecisionForTask(text, names, onlyTaskInGame)) {
+      return true
+    }
+  }
+  return false
+}

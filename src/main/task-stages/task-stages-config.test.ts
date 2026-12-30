@@ -18,6 +18,17 @@ describe('normalizeTaskStagesConfig', () => {
     expect(c.herdr.enabled).toBe(false)
     expect(c.herdr.commandPrefix).toEqual([])
     expect(c.herdr.workItemLinks).toEqual({})
+    expect(c.git).toEqual({ enabled: true, repoPaths: {} })
+  })
+  it('reads git settings: off only when explicitly false, string non-empty repoPaths', () => {
+    const c = normalizeTaskStagesConfig({
+      enabled: true,
+      git: { enabled: 'no', repoPaths: { mayou: 'C:\\DL\\mayou', bad: 3, empty: ' ' } }
+    })
+    expect(c.git).toEqual({ enabled: true, repoPaths: { mayou: 'C:\\DL\\mayou' } })
+    expect(normalizeTaskStagesConfig({ enabled: true, git: { enabled: false } }).git.enabled).toBe(
+      false
+    )
   })
   it('disables on garbage', () => {
     expect(normalizeTaskStagesConfig('nope').enabled).toBe(false)

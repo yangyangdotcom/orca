@@ -16,6 +16,8 @@ import {
 } from './task-stage-card-model'
 import { followTaskStages, useTaskStagesStore } from './task-stages-store'
 import { deriveTaskPageHerdrCards } from './task-page-herdr-model'
+import { readPrMerged } from './use-task-stage-cards'
+import { herdrPrsByTaskKey, withTaskPr } from './task-stage-pr-links'
 
 const TICK_MS = 5_000
 
@@ -56,14 +58,24 @@ export function useTaskPageHerdr(): void {
         }
         return
       }
-      const statuses = useAppStore.getState().workspaceStatuses
+      const app = useAppStore.getState()
+      const statuses = app.workspaceStatuses
       const resolved = resolveStageStatusIds(snapshot.stageIds, statuses)
       const byId = new Map(worktreesRef.current.map((w) => [w.id, w]))
+      const prs = herdrPrsByTaskKey(app, snapshot)
       const cards = deriveTaskPageHerdrCards({
         snapshot,
         localOverrides,
         resolved,
         now: Date.now(),
+        // Same PR inputs as the board's writer, so the stage badge agrees with the board.
+        enrichTask: (task) => {
+          const worktree = task.worktreeId ? byId.get(task.worktreeId) : undefined
+          const withPr = withTaskPr(task, app, prs, worktree)
+          return worktree && !withPr.prMerged && readPrMerged(app, worktree)
+            ? { ...withPr, prMerged: true }
+            : withPr
+        },
         currentStageOf: (task) => {
           const worktree = task.worktreeId ? byId.get(task.worktreeId) : undefined
           return worktree

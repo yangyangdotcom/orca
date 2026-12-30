@@ -1,12 +1,13 @@
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TaskStagesSnapshot } from '../../shared/task-stages/task-stages-types'
 import type { CommandRunner } from './herdr-bridge'
 import { shouldHideRaiseConsole, tailHerdrOutput } from './herdr-tab-actions'
 import type { HerdrInvocation } from './herdr-commands'
-import { hasOpenDecisionForTask, TaskStagesService } from './task-stages-service'
+import { hasOpenDecisionForTask } from './task-stages-checklist-files'
+import { TaskStagesService } from './task-stages-service'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -120,6 +121,120 @@ describe('TaskStagesService', () => {
     service.stop()
     expect(offline.hostOnline).toBe(false)
     expect(offline.sessions[0]!.state).toBe('working')
+  })
+
+  it('attaches read-only repo state to local Herdr tasks without blocking the poll', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'task-stages-svc-'))
+    roots.push(root)
+    const dl = join(root, 'DL')
+    const repo = join(dl, 'mayou-client')
+    await mkdir(join(repo, '.git'), { recursive: true })
+    await mkdir(join(dl, 'mayou-dev-notes'), { recursive: true })
+    await writeFile(
+      join(root, 'task-stages.json'),
+      JSON.stringify({ enabled: true, dlRoot: dl, herdr: { enabled: true, spaces: ['mayou'] } })
+    )
+    const tab = (name: string, terminal: string) => ({
+      name,
+      terminals: [{ terminal, status: 'idle', app: 'claude-code' }]
+    })
+    const run: CommandRunner = async ({ args }) => {
+      if (args[0] === 'ls') {
+        return JSON.stringify({
+          spaces: [
+            { name: 'mayou', machine: null, tabs: [tab('mayou-brade', 't1')] },
+            { name: 'mayou', machine: 'mac-mini', tabs: [tab('mayou-brade', 'mac-mini/t2')] }
+          ]
+        })
+      }
+      if (args[0] === 'get') {
+        return JSON.stringify({ state: 'live', status: { state: 'idle' }, status_ms: 1, cwd: dl })
+      }
+      return ''
+    }
+    const gitCalls: { cwd: string; args: string[] }[] = []
+    const service = new TaskStagesService({
+      profileDir: root,
+      broadcast: () => {},
+      writeFile: () => {},
+      run,
+      git: async (cwd, args) => {
+        gitCalls.push({ cwd, args })
+        switch (args.join(' ')) {
+          case 'worktree list --porcelain':
+            return `worktree ${repo}\nbranch refs/heads/feature/brade\n`
+          case 'rev-parse --abbrev-ref HEAD':
+            return 'feature/brade\n'
+          case 'status --porcelain':
+            return ' M a.ts\n'
+          case 'diff --shortstat':
+            return ' 1 file changed, 4 insertions(+), 1 deletion(-)\n'
+          default:
+            throw new Error('no upstream')
+        }
+      }
+    })
+    service.stop()
+    // The first poll answers before git finishes: no repo yet.
+    const first = await service.getSnapshot()
+    service.stop()
+    expect(first.tasks.map((t) => t.key)).toEqual([
+      'mayou/mayou-brade',
+      'mac-mini:mayou/mayou-brade'
+    ])
+    expect(first.tasks[0]!.repo).toBeUndefined()
+    await vi.waitFor(async () => {
+      await service.pollNow()
+      service.stop()
+      const snap = await service.getSnapshot()
+      service.stop()
+      expect(snap.tasks.find((t) => t.key === 'mayou/mayou-brade')?.repo).toMatchObject({
+        path: repo,
+        branch: 'feature/brade',
+        dirty: 1,
+        insertions: 4,
+        deletions: 1,
+        ahead: null,
+        source: 'folder'
+      })
+    })
+    const snap = await service.getSnapshot()
+    service.stop()
+    // The mac-mini task's repos are not on this computer: no repo, and git never ran for it.
+    const remote = snap.tasks.find((t) => t.key === 'mac-mini:mayou/mayou-brade')
+    expect(remote).toBeDefined()
+    expect(remote!.repo).toBeUndefined()
+    expect(gitCalls.every((c) => c.cwd === repo)).toBe(true)
+  })
+
+  it('runs no git when git.enabled is false', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'task-stages-svc-'))
+    roots.push(root)
+    await writeFile(
+      join(root, 'task-stages.json'),
+      JSON.stringify({
+        enabled: true,
+        git: { enabled: false, repoPaths: { mayou: root } },
+        herdr: { enabled: true, spaces: ['xiaoyao'] }
+      })
+    )
+    const fake = herdrFake([{ tab: 'xiaoyao-a', terminal: 't1', status: 'idle', cwd: root }])
+    let gitRuns = 0
+    const service = new TaskStagesService({
+      profileDir: root,
+      broadcast: () => {},
+      writeFile: () => {},
+      run: fake.run,
+      git: async () => {
+        gitRuns += 1
+        return ''
+      }
+    })
+    service.stop()
+    await service.getSnapshot()
+    await service.pollNow()
+    service.stop()
+    expect(gitRuns).toBe(0)
   })
 
   it('publishes herdr.workItemLinks for the Tasks-tab matcher', async () => {
