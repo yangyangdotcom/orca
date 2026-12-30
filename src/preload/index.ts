@@ -232,6 +232,8 @@ const api = {
     snapshot: () => ipcRenderer.invoke('taskStages:snapshot'),
     setOverride: (key, stage) => ipcRenderer.invoke('taskStages:setOverride', key, stage),
     setWorktrees: (worktrees) => ipcRenderer.invoke('taskStages:setWorktrees', worktrees),
+    readHerdrTab: (terminal) => ipcRenderer.invoke('taskStages:readHerdrTab', terminal),
+    focusHerdrTab: (terminal) => ipcRenderer.invoke('taskStages:focusHerdrTab', terminal),
     onChanged: (listener) =>
       subscribeToIpc('taskStages:changed', (_event, snapshot) => listener(snapshot))
   } satisfies TaskStagesApi

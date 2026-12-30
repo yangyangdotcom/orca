@@ -13,6 +13,7 @@ import {
 import {
   TASK_STAGES,
   type ChecklistStep,
+  type HerdrTabSummary,
   type SessionState,
   type TaskFlag,
   type TaskStage,
@@ -105,6 +106,8 @@ export type TaskStageCardModel = {
   machine?: string | null
   task: string
   tabNames: string[]
+  /** Live per-tab state for the expandable Herdr card. */
+  tabs: HerdrTabSummary[]
   stage: TaskStage
   reason: string
   /** Status the stage maps to; null when Ben's board has no column for it. */
@@ -140,6 +143,13 @@ export function computeTaskStageCard(args: {
     ...(task.machine !== undefined ? { machine: task.machine } : {}),
     task: task.task,
     tabNames: task.sessions.map((s) => s.name),
+    tabs: task.sessions.map((s) => ({
+      terminal: s.id,
+      tab: s.name,
+      role: s.role,
+      state: s.state,
+      ...(s.lastMessage ? { lastMessage: s.lastMessage.slice(0, 500) } : {})
+    })),
     stage: decision.stage,
     reason: decision.reason,
     statusId: resolved[decision.stage],

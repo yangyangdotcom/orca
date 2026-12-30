@@ -7,6 +7,8 @@ import {
 } from '../../shared/task-stages/task-stages-roles'
 import {
   isTaskStage,
+  type HerdrTabFocusResult,
+  type HerdrTabReadResult,
   type TaskStage,
   type TaskStageSession,
   type TaskStageTaskSnapshot,
@@ -14,12 +16,24 @@ import {
   type TaskStagesWorktreeRef
 } from '../../shared/task-stages/task-stages-types'
 import {
+  defaultCommandRunner,
   herdrStateToSessionState,
   readHerdrSessions,
   type CommandRunner,
   type HerdrReadResult,
   type HerdrSessionRead
 } from './herdr-bridge'
+import { defaultRaise, tailHerdrOutput } from './herdr-tab-actions'
+import {
+  assertSafeHerdrInvocation,
+  hcReadInvocation,
+  herdrFocusTerminalInvocation,
+  herdrRaiseWindowInvocation,
+  HERDR_COMMAND_TIMEOUT_MS,
+  isHerdrTerminalId,
+  type HerdrCommandSettings,
+  type HerdrInvocation
+} from './herdr-commands'
 import {
   allowedNotesRoots,
   expandNotesPattern,
@@ -46,9 +60,14 @@ export type TaskStagesServiceDeps = {
   broadcast: (snapshot: TaskStagesSnapshot) => void
   writeFile: (path: string, contents: string) => void
   run?: CommandRunner
+  /** Starts `herdr-app` (no args) without waiting for it: the GUI may keep running. */
+  raise?: (invocation: HerdrInvocation) => Promise<void>
   now?: () => number
   warn?: (message: string) => void
 }
+
+/** `hc read --lines` for the card's output view, and the most that is returned to the renderer. */
+export const HERDR_TAB_READ_LINES = 25
 
 type ScreenActivity = { hash: string; changedAt: number; sampledAt: number }
 
@@ -85,6 +104,10 @@ export function hasOpenDecisionForTask(
     const item = m[1]!.toLowerCase()
     return onlyTaskInGame || wanted.some((name) => item.includes(name))
   })
+}
+
+function errorMessage(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).slice(0, 300)
 }
 
 export class TaskStagesService {
@@ -163,6 +186,61 @@ export class TaskStagesService {
       `${JSON.stringify(next, null, 2)}\n`
     )
     this.publish({ ...this.snapshot, overrides: next })
+  }
+
+  /** Settings for user-triggered Herdr actions; null when the bridge/feature is disabled. */
+  private async herdrActionSettings(): Promise<HerdrCommandSettings | null> {
+    await this.reloadConfigIfChanged()
+    if (!this.config.enabled || !this.config.herdr.enabled) {
+      return null
+    }
+    const { herdrApp, hc, commandPrefix } = this.config.herdr
+    return { herdrApp, hc, commandPrefix }
+  }
+
+  /** Read-only: the terminal's recent screen text, trailing blanks trimmed, newest lines kept. */
+  async readHerdrTab(terminal: string): Promise<HerdrTabReadResult> {
+    if (typeof terminal !== 'string' || !isHerdrTerminalId(terminal)) {
+      return { ok: false, output: '', error: 'invalid terminal id' }
+    }
+    try {
+      const settings = await this.herdrActionSettings()
+      if (!settings) {
+        return { ok: false, output: '', error: 'Herdr bridge is disabled' }
+      }
+      const invocation = hcReadInvocation(settings, terminal, HERDR_TAB_READ_LINES)
+      assertSafeHerdrInvocation(settings, invocation)
+      const run = this.deps.run ?? defaultCommandRunner
+      return {
+        ok: true,
+        output: tailHerdrOutput(await run(invocation, HERDR_COMMAND_TIMEOUT_MS))
+      }
+    } catch (error) {
+      return { ok: false, output: '', error: errorMessage(error) }
+    }
+  }
+
+  /** Focuses the pane showing `terminal`, then raises the Herdr window. Types nothing. */
+  async focusHerdrTab(terminal: string): Promise<HerdrTabFocusResult> {
+    if (typeof terminal !== 'string' || !isHerdrTerminalId(terminal)) {
+      return { ok: false, error: 'invalid terminal id' }
+    }
+    try {
+      const settings = await this.herdrActionSettings()
+      if (!settings) {
+        return { ok: false, error: 'Herdr bridge is disabled' }
+      }
+      const focus = herdrFocusTerminalInvocation(settings, terminal)
+      const raise = herdrRaiseWindowInvocation(settings)
+      assertSafeHerdrInvocation(settings, focus)
+      assertSafeHerdrInvocation(settings, raise)
+      const run = this.deps.run ?? defaultCommandRunner
+      await run(focus, HERDR_COMMAND_TIMEOUT_MS)
+      await (this.deps.raise ?? defaultRaise)(raise)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: errorMessage(error) }
+    }
   }
 
   /** Runs one poll; concurrent callers share it, so polls never overlap. */

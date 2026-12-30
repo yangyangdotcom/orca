@@ -4,6 +4,7 @@ export const TASK_STAGES: readonly TaskStage[] = ['plan', 'build', 'review', 'ne
 export type TaskRole = 'plan' | 'build' | 'review'
 export type ChecklistStepState = 'todo' | 'in-progress' | 'done'
 export type ChecklistStep = { label: string; state: ChecklistStepState }
+export type SessionRole = TaskRole
 export type SessionState = 'working' | 'permission' | 'idle' | 'done' | 'exited' | 'unknown'
 
 export type TaskStageSession = {
@@ -57,3 +58,16 @@ export type TaskFlag = { kind: 'permission' | 'stalled' | 'offline'; minutes?: n
 export function isTaskStage(value: unknown): value is TaskStage {
   return typeof value === 'string' && (TASK_STAGES as readonly string[]).includes(value)
 }
+
+/** One Herdr tab on a card: enough to show live state and address the terminal for read/jump. */
+export type HerdrTabSummary = {
+  /** Real Herdr terminal id, machine-qualified for remote machines (e.g. mac-mini/t6). */
+  terminal: string
+  tab: string
+  role: SessionRole
+  state: SessionState
+  lastMessage?: string
+}
+
+export type HerdrTabReadResult = { ok: boolean; output: string; error?: string }
+export type HerdrTabFocusResult = { ok: boolean; error?: string }

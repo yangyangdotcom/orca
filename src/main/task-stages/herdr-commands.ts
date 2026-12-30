@@ -27,6 +27,8 @@ export function isHerdrTerminalId(value: string): boolean {
   return TERMINAL_ID.test(value)
 }
 
+export const isValidHerdrTerminalId = isHerdrTerminalId
+
 function withPrefix(
   settings: HerdrCommandSettings,
   binary: string,
@@ -56,18 +58,35 @@ export function hcReadInvocation(
   return withPrefix(settings, settings.hc, ['read', terminal, '--lines', String(n)])
 }
 
+/**
+ * User-triggered only (never from polling): moves Herdr's focus to the pane showing `terminal`.
+ * Changes which pane is focused but types nothing into any terminal.
+ */
+export function herdrFocusTerminalInvocation(
+  settings: HerdrCommandSettings,
+  terminal: string
+): HerdrInvocation {
+  assertTerminalId(terminal)
+  return withPrefix(settings, settings.herdrApp, ['do', 'pane.focus', '--terminal', terminal])
+}
+
+/** User-triggered only: `herdr-app` with no arguments brings the desktop window to the front. */
+export function herdrRaiseWindowInvocation(settings: HerdrCommandSettings): HerdrInvocation {
+  return withPrefix(settings, settings.herdrApp, [])
+}
+
 function assertTerminalId(terminal: string): void {
   if (!isHerdrTerminalId(terminal)) {
     throw new Error(`refusing Herdr terminal id ${JSON.stringify(terminal)}`)
   }
 }
 
-/** Last line of defence before spawning: the bridge must never type into or change Herdr. */
-export function assertReadOnlyHerdrInvocation(
-  settings: HerdrCommandSettings,
-  invocation: HerdrInvocation
-): void {
-  const argv = [invocation.command, ...invocation.args].slice(settings.commandPrefix.length)
+function prefixMatches(settings: HerdrCommandSettings, invocation: HerdrInvocation): boolean {
+  const full = [invocation.command, ...invocation.args]
+  return settings.commandPrefix.every((part, index) => full[index] === part)
+}
+
+function readOnlyArgv(settings: HerdrCommandSettings, argv: string[]): boolean {
   const [binary, verb, terminal, ...rest] = argv
   const isLs = binary === settings.herdrApp && verb === 'ls' && argv.length === 2
   const isGet =
@@ -83,8 +102,55 @@ export function assertReadOnlyHerdrInvocation(
     rest.length === 2 &&
     rest[0] === '--lines' &&
     /^\d+$/.test(rest[1]!)
-  if (!(isLs || isGet || isRead) || argv.includes('send') || argv.includes('--force')) {
+  return isLs || isGet || isRead
+}
+
+/** The one user-triggered, non-polling shape: `herdr-app do pane.focus --terminal <id>`. */
+function isFocusArgv(settings: HerdrCommandSettings, argv: string[]): boolean {
+  return (
+    argv.length === 5 &&
+    argv[0] === settings.herdrApp &&
+    argv[1] === 'do' &&
+    argv[2] === 'pane.focus' &&
+    argv[3] === '--terminal' &&
+    isHerdrTerminalId(argv[4] ?? '')
+  )
+}
+
+/** Last line of defence before spawning: the bridge must never type into or change Herdr. */
+export function assertReadOnlyHerdrInvocation(
+  settings: HerdrCommandSettings,
+  invocation: HerdrInvocation
+): void {
+  const argv = [invocation.command, ...invocation.args].slice(settings.commandPrefix.length)
+  if (
+    !prefixMatches(settings, invocation) ||
+    !readOnlyArgv(settings, argv) ||
+    argv.includes('send') ||
+    argv.includes('--force')
+  ) {
     throw new Error(`refusing non-read-only Herdr command: ${argv.join(' ')}`)
+  }
+}
+
+/**
+ * Allowlist for user-clicked actions: the read-only commands plus focusing a pane and raising
+ * the window. Anything that sends keys, runs, or kills is refused. Polling keeps using
+ * assertReadOnlyHerdrInvocation.
+ */
+export function assertSafeHerdrInvocation(
+  settings: HerdrCommandSettings,
+  invocation: HerdrInvocation
+): void {
+  const argv = [invocation.command, ...invocation.args].slice(settings.commandPrefix.length)
+  const isRaise = argv.length === 1 && argv[0] === settings.herdrApp
+  const forbidden = ['send', 'keys', 'run', 'kill', '--force']
+  if (
+    !prefixMatches(settings, invocation) ||
+    !(readOnlyArgv(settings, argv) || isFocusArgv(settings, argv) || isRaise) ||
+    argv.slice(1).some((a) => forbidden.includes(a))
+  ) {
+    throw new Error(`refusing unsafe Herdr command: ${argv.join(' ')}`)
   }
 }
 

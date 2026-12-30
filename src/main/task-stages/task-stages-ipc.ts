@@ -65,4 +65,14 @@ export function registerTaskStagesHandlers(
   ipc.handle('taskStages:setWorktrees', async (_event, worktrees: unknown) => {
     await getService().setWorktrees(parseWorktreeRefs(worktrees))
   })
+  ipc.handle('taskStages:readHerdrTab', (_event, terminal: unknown) =>
+    isShortString(terminal, 130)
+      ? getService().readHerdrTab(terminal)
+      : { ok: false, output: '', error: 'invalid terminal id' }
+  )
+  ipc.handle('taskStages:focusHerdrTab', (_event, terminal: unknown) =>
+    isShortString(terminal, 130)
+      ? getService().focusHerdrTab(terminal)
+      : { ok: false, error: 'invalid terminal id' }
+  )
 }

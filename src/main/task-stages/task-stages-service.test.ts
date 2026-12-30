@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { TaskStagesSnapshot } from '../../shared/task-stages/task-stages-types'
 import type { CommandRunner } from './herdr-bridge'
+import { shouldHideRaiseConsole, tailHerdrOutput } from './herdr-tab-actions'
+import type { HerdrInvocation } from './herdr-commands'
 import { hasOpenDecisionForTask, TaskStagesService } from './task-stages-service'
 
 const roots: string[] = []
@@ -127,5 +129,157 @@ describe('hasOpenDecisionForTask', () => {
     expect(hasOpenDecisionForTask(text, ['stats'], false)).toBe(false)
     expect(hasOpenDecisionForTask(text, ['rules'], false)).toBe(true)
     expect(hasOpenDecisionForTask(text, ['stats'], true)).toBe(true)
+  })
+})
+
+describe('Herdr tab actions', () => {
+  async function setup(config: object, run?: CommandRunner) {
+    const root = await mkdtemp(join(tmpdir(), 'task-stages-act-'))
+    roots.push(root)
+    await writeFile(join(root, 'task-stages.json'), JSON.stringify(config))
+    const calls: HerdrInvocation[] = []
+    const raised: HerdrInvocation[] = []
+    const service = new TaskStagesService({
+      profileDir: root,
+      broadcast: () => {},
+      writeFile: () => {},
+      run: async (invocation, timeout) => {
+        calls.push(invocation)
+        return run ? run(invocation, timeout) : 'line one\nline two\n\n   \n'
+      },
+      raise: async (invocation) => {
+        raised.push(invocation)
+      }
+    })
+    service.stop()
+    return { service, calls, raised }
+  }
+  const enabled = { enabled: true, herdr: { enabled: true, spaces: ['xiaoyao'] } }
+
+  it('reads the tab tail with hc read and trims trailing blanks', async () => {
+    const { service, calls } = await setup(enabled)
+    expect(await service.readHerdrTab('mac-mini/t6')).toEqual({
+      ok: true,
+      output: 'line one\nline two'
+    })
+    expect(calls).toEqual([{ command: 'hc', args: ['read', 'mac-mini/t6', '--lines', '25'] }])
+  })
+
+  it('applies the configured executable and command prefix', async () => {
+    const { service, calls, raised } = await setup({
+      enabled: true,
+      herdr: {
+        enabled: true,
+        hc: '/opt/hc',
+        herdrApp: '/opt/herdr-app',
+        commandPrefix: ['ssh', 'desk']
+      }
+    })
+    await service.readHerdrTab('t1')
+    await service.focusHerdrTab('t1')
+    expect(calls[0]).toEqual({
+      command: 'ssh',
+      args: ['desk', '/opt/hc', 'read', 't1', '--lines', '25']
+    })
+    expect(calls[1]).toEqual({
+      command: 'ssh',
+      args: ['desk', '/opt/herdr-app', 'do', 'pane.focus', '--terminal', 't1']
+    })
+    expect(raised).toEqual([{ command: 'ssh', args: ['desk', '/opt/herdr-app'] }])
+  })
+
+  it('focuses the pane then raises the window', async () => {
+    const { service, calls, raised } = await setup(enabled)
+    expect(await service.focusHerdrTab('t45')).toEqual({ ok: true })
+    expect(calls).toEqual([
+      { command: 'herdr-app', args: ['do', 'pane.focus', '--terminal', 't45'] }
+    ])
+    expect(raised).toEqual([{ command: 'herdr-app', args: [] }])
+  })
+
+  it('rejects invalid terminal ids without running anything', async () => {
+    const { service, calls, raised } = await setup(enabled)
+    for (const bad of ['', 't1;rm -rf', '--terminal', 't1 t2', '../x', 'a/b/c']) {
+      expect(await service.readHerdrTab(bad)).toMatchObject({ ok: false, output: '' })
+      expect(await service.focusHerdrTab(bad)).toMatchObject({ ok: false })
+    }
+    expect(await service.readHerdrTab(42 as unknown as string)).toMatchObject({ ok: false })
+    expect(calls).toEqual([])
+    expect(raised).toEqual([])
+  })
+
+  it('runs nothing when the bridge or the feature is disabled', async () => {
+    for (const config of [{ enabled: true, herdr: { enabled: false } }, { enabled: false }, {}]) {
+      const { service, calls, raised } = await setup(config)
+      expect(await service.readHerdrTab('t1')).toMatchObject({ ok: false })
+      expect(await service.focusHerdrTab('t1')).toMatchObject({ ok: false })
+      expect(calls).toEqual([])
+      expect(raised).toEqual([])
+    }
+  })
+
+  it('returns ok:false on runner errors and skips the raise after a failed focus', async () => {
+    const { service, raised } = await setup(enabled, async () => {
+      throw new Error('hc: no such terminal')
+    })
+    expect(await service.readHerdrTab('t9')).toEqual({
+      ok: false,
+      output: '',
+      error: 'hc: no such terminal'
+    })
+    expect(await service.focusHerdrTab('t9')).toEqual({ ok: false, error: 'hc: no such terminal' })
+    expect(raised).toEqual([])
+  })
+
+  it('reports a failed raise', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'task-stages-act-'))
+    roots.push(root)
+    await writeFile(join(root, 'task-stages.json'), JSON.stringify(enabled))
+    const service = new TaskStagesService({
+      profileDir: root,
+      broadcast: () => {},
+      writeFile: () => {},
+      run: async () => '',
+      raise: async () => {
+        throw new Error('spawn herdr-app ENOENT')
+      }
+    })
+    service.stop()
+    expect(await service.focusHerdrTab('t1')).toEqual({
+      ok: false,
+      error: 'spawn herdr-app ENOENT'
+    })
+  })
+})
+
+describe('tailHerdrOutput', () => {
+  it('keeps the most recent tail when over the cap', () => {
+    expect(tailHerdrOutput('abcdefghij\n\n', 4)).toBe('ghij')
+    expect(tailHerdrOutput('a  \r\nb\r\n\r\n')).toBe('a\nb')
+  })
+})
+
+describe('shouldHideRaiseConsole', () => {
+  it('hides consoles except for absolute Windows GUI executables', async () => {
+    expect(await shouldHideRaiseConsole('herdr-app', 'win32')).toBe(true)
+    expect(await shouldHideRaiseConsole('ssh', 'win32')).toBe(true)
+    // Absolute but not an inspectable GUI .exe (missing file) keeps the hidden console.
+    expect(await shouldHideRaiseConsole('C:\\nope\\herdr-app.exe', 'win32')).toBe(true)
+    expect(await shouldHideRaiseConsole('/usr/bin/herdr-app', 'linux')).toBe(true)
+  })
+
+  it('shows the window of a GUI-subsystem exe', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'task-stages-gui-'))
+    roots.push(root)
+    const image = Buffer.alloc(0x200)
+    image.writeUInt16LE(0x5a4d, 0)
+    image.writeUInt32LE(0x80, 0x3c)
+    image.writeUInt32LE(0x4550, 0x80)
+    image.writeUInt16LE(2, 0x80 + 24 + 68)
+    const path = join(root, 'herdr-app.exe')
+    await writeFile(path, image)
+    // win32.isAbsolute rejects POSIX paths, so only check the inspector directly here.
+    const { isWindowsGuiExecutable } = await import('../external-editors/windows-gui-executable')
+    expect(await isWindowsGuiExecutable(path)).toBe(true)
   })
 })

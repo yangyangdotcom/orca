@@ -85,6 +85,8 @@ export function herdrStateToSessionState(
   }
 }
 
+export const defaultCommandRunner: CommandRunner = defaultRunner
+
 async function defaultRunner(invocation: HerdrInvocation, timeoutMs: number): Promise<string> {
   const { commandExecFileAsync } =
     await import('../git/command-runner/process-capture/command-exec-file')

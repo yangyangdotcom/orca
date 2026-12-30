@@ -8,7 +8,14 @@ import {
   type CommandRunner
 } from './herdr-bridge'
 import { groupHerdrTabsIntoTasks } from '../../shared/task-stages/task-stages-roles'
-import { assertReadOnlyHerdrInvocation, parseJsonDocuments } from './herdr-commands'
+import {
+  assertReadOnlyHerdrInvocation,
+  assertSafeHerdrInvocation,
+  herdrFocusTerminalInvocation,
+  herdrRaiseWindowInvocation,
+  isValidHerdrTerminalId,
+  parseJsonDocuments
+} from './herdr-commands'
 import { screenShowsPermissionPrompt } from './herdr-permission-screen'
 
 const ls = {
@@ -341,6 +348,68 @@ describe('readHerdrSessions', () => {
     ).toThrow()
     expect(() =>
       assertReadOnlyHerdrInvocation(settings, { command: 'hc', args: ['get', 't1;rm', '--json'] })
+    ).toThrow()
+  })
+})
+
+describe('user-triggered Herdr commands', () => {
+  const settings = { herdrApp: 'herdr-app', hc: 'hc', commandPrefix: [] as string[] }
+  const prefixed = { ...settings, commandPrefix: ['ssh', 'desk'] }
+
+  it('builds focus and raise invocations', () => {
+    expect(herdrFocusTerminalInvocation(settings, 'mac-mini/t6')).toEqual({
+      command: 'herdr-app',
+      args: ['do', 'pane.focus', '--terminal', 'mac-mini/t6']
+    })
+    expect(herdrRaiseWindowInvocation(prefixed)).toEqual({
+      command: 'ssh',
+      args: ['desk', 'herdr-app']
+    })
+    expect(() => herdrFocusTerminalInvocation(settings, 't1; rm')).toThrow()
+    expect(() => herdrFocusTerminalInvocation(settings, '--force')).toThrow()
+    expect(isValidHerdrTerminalId('mac-mini/t6')).toBe(true)
+    expect(isValidHerdrTerminalId('t6 ')).toBe(false)
+  })
+
+  it('allowlists only the safe commands, including the prefix', () => {
+    for (const inv of [
+      herdrFocusTerminalInvocation(settings, 't45'),
+      herdrFocusTerminalInvocation(prefixed, 'mac-mini/t6'),
+      herdrRaiseWindowInvocation(settings),
+      { command: 'hc', args: ['read', 't1', '--lines', '25'] }
+    ]) {
+      const s = inv.command === 'ssh' ? prefixed : settings
+      expect(() => assertSafeHerdrInvocation(s, inv)).not.toThrow()
+    }
+    const bad = [
+      { command: 'hc', args: ['send', 't1', 'hi'] },
+      { command: 'herdr-app', args: ['do', 'pane.send', '--terminal', 't1'] },
+      { command: 'herdr-app', args: ['do', 'pane.focus', '--terminal', 't1', 'keys'] },
+      { command: 'herdr-app', args: ['do', 'pane.focus', '--terminal', 't1;rm'] },
+      { command: 'herdr-app', args: ['kill', 't1'] },
+      { command: 'herdr-app', args: ['run', 'rm'] },
+      { command: 'herdr-app', args: ['raise'] },
+      { command: 'herdr-app', args: ['ls', '--force'] },
+      { command: 'other', args: ['ls'] }
+    ]
+    for (const inv of bad) {
+      expect(() => assertSafeHerdrInvocation(settings, inv)).toThrow()
+    }
+    // The prefix must really be there, and the argv after it is what gets checked.
+    expect(() =>
+      assertSafeHerdrInvocation(prefixed, herdrRaiseWindowInvocation(settings))
+    ).toThrow()
+    expect(() =>
+      assertSafeHerdrInvocation(prefixed, { command: 'ssh', args: ['desk', 'hc', 'send', 't1'] })
+    ).toThrow()
+  })
+
+  it('keeps polling read-only: focus and raise are refused there', () => {
+    expect(() =>
+      assertReadOnlyHerdrInvocation(settings, herdrFocusTerminalInvocation(settings, 't1'))
+    ).toThrow()
+    expect(() =>
+      assertReadOnlyHerdrInvocation(settings, herdrRaiseWindowInvocation(settings))
     ).toThrow()
   })
 })

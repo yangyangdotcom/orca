@@ -1,47 +1,236 @@
-import React from 'react'
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
+import type { HerdrTabSummary, SessionState } from '../../../shared/task-stages/task-stages-types'
 import type { TaskStageCardModel } from './task-stage-card-model'
 import { TaskStageFlagBadge } from './TaskStageFlagBadge'
 import { TaskStageStepStrip } from './TaskStageStepStrip'
 
-/** Read-only board card for a Herdr task with no Orca worktree: no drag, selection or menu. */
+const STATE_PILL: Record<SessionState, string> = {
+  working: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
+  done: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
+  permission: 'bg-amber-500/20 text-amber-700 dark:text-amber-300',
+  idle: 'bg-foreground/8 text-muted-foreground',
+  exited: 'bg-foreground/8 text-muted-foreground',
+  unknown: 'bg-foreground/8 text-muted-foreground'
+}
+
+const OUTPUT_LINES = 15
+
+type TabOutput =
+  | { terminal: string; status: 'loading' }
+  | { terminal: string; status: 'ready'; text: string }
+  | { terminal: string; status: 'error'; message: string }
+
+function initialTab(tabs: HerdrTabSummary[]): string | null {
+  return (
+    (tabs.find((tab) => tab.state === 'working' || tab.state === 'permission') ?? tabs[0])
+      ?.terminal ?? null
+  )
+}
+
+/** Board card for a Herdr task with no Orca worktree: click to expand live tabs and output. */
 export function HerdrTaskCard({ card }: { card: TaskStageCardModel }): React.JSX.Element {
   const t = useTranslate()
+  const panelId = useId()
+  const [expanded, setExpanded] = useState(false)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [output, setOutput] = useState<TabOutput | null>(null)
+  const [jumpError, setJumpError] = useState<string | null>(null)
+  const requestRef = useRef(0)
+  const tabs = card.tabs
   const showStrip = card.steps !== null && (card.stage === 'build' || card.stage === 'review')
+
+  const load = useCallback((terminal: string) => {
+    const request = (requestRef.current += 1)
+    setOutput({ terminal, status: 'loading' })
+    const api = window.api?.taskStages
+    const result = api
+      ? api.readHerdrTab(terminal)
+      : Promise.resolve({ ok: false, output: '', error: 'Herdr is not available' })
+    result
+      .then((res) => {
+        // A slower, older read must not overwrite the tab the user switched to.
+        if (request !== requestRef.current) {
+          return
+        }
+        const lines = res.output.split('\n').slice(-OUTPUT_LINES).join('\n')
+        setOutput(
+          res.ok
+            ? { terminal, status: 'ready', text: lines }
+            : { terminal, status: 'error', message: res.error ?? 'Could not read the tab' }
+        )
+      })
+      .catch((error: unknown) => {
+        if (request === requestRef.current) {
+          setOutput({ terminal, status: 'error', message: String(error) })
+        }
+      })
+  }, [])
+
+  const select = (terminal: string): void => {
+    setSelected(terminal)
+    load(terminal)
+  }
+
+  const toggle = (): void => {
+    const next = !expanded
+    setExpanded(next)
+    setJumpError(null)
+    if (next) {
+      const terminal =
+        selected && tabs.some((tab) => tab.terminal === selected) ? selected : initialTab(tabs)
+      if (terminal) {
+        select(terminal)
+      }
+    } else {
+      requestRef.current += 1
+    }
+  }
+
+  useEffect(
+    () => () => {
+      requestRef.current += 1
+    },
+    []
+  )
+
+  const jump = (terminal: string): void => {
+    setJumpError(null)
+    const api = window.api?.taskStages
+    const result = api
+      ? api.focusHerdrTab(terminal)
+      : Promise.resolve({ ok: false, error: 'Herdr is not available' })
+    result
+      .then((res) => {
+        if (!res.ok) {
+          setJumpError(res.error ?? 'Could not jump to Herdr')
+        }
+      })
+      .catch((error: unknown) => setJumpError(String(error)))
+  }
+
+  const current = output && output.terminal === selected ? output : null
+
   return (
     <div
       data-task-stages-herdr-card={card.key}
+      data-expanded={expanded ? 'true' : 'false'}
       className="mb-2 rounded-lg border border-dashed border-worktree-sidebar-border bg-background/60"
       title={t('taskStages.herdrCard.hint', 'Herdr task {{key}}: {{reason}}', {
         key: card.key,
         reason: card.reason
       })}
     >
-      <div className="flex min-w-0 items-center gap-1.5 px-2.5 pt-1.5">
-        <span className="shrink-0 rounded bg-foreground/8 px-1 text-3xs font-medium text-foreground/75">
-          {card.game}
-        </span>
-        <span className="min-w-0 truncate text-[12px] font-medium text-foreground">
-          {card.task}
-        </span>
-        {card.machine !== undefined ? (
-          <span
-            data-task-stages-machine={card.machine ?? ''}
-            className="shrink-0 rounded border border-worktree-sidebar-border px-1 text-3xs text-muted-foreground"
-          >
-            {card.machine ?? t('taskStages.herdrCard.localMachine', 'local')}
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={toggle}
+        className="block w-full cursor-pointer rounded-lg text-left hover:bg-foreground/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      >
+        <span className="flex min-w-0 items-center gap-1.5 px-2.5 pt-1.5">
+          <span className="shrink-0 rounded bg-foreground/8 px-1 text-3xs font-medium text-foreground/75">
+            {card.game}
           </span>
-        ) : null}
-        <span className="ml-auto shrink-0">
-          <TaskStageFlagBadge flag={card.flag} override={null} floating={false} />
+          <span className="min-w-0 truncate text-[12px] font-medium text-foreground">
+            {card.task}
+          </span>
+          {card.machine !== undefined ? (
+            <span
+              data-task-stages-machine={card.machine ?? ''}
+              className="shrink-0 rounded border border-worktree-sidebar-border px-1 text-3xs text-muted-foreground"
+            >
+              {card.machine ?? t('taskStages.herdrCard.localMachine', 'local')}
+            </span>
+          ) : null}
+          <span className="ml-auto shrink-0">
+            <TaskStageFlagBadge flag={card.flag} override={null} floating={false} />
+          </span>
         </span>
-      </div>
-      <div className="truncate px-2.5 pb-1.5 pt-0.5 text-3xs text-muted-foreground">
-        {t('taskStages.herdrCard.tabs', 'Herdr · {{tabs}}', { tabs: card.tabNames.join(', ') })}
-      </div>
+        <span className="block truncate px-2.5 pb-1.5 pt-0.5 text-3xs text-muted-foreground">
+          {t('taskStages.herdrCard.tabs', 'Herdr · {{tabs}}', { tabs: card.tabNames.join(', ') })}
+        </span>
+      </button>
       {showStrip ? (
         <div className="-mt-1">
           <TaskStageStepStrip steps={card.steps!} countOnly={card.stage !== 'build'} />
+        </div>
+      ) : null}
+      {expanded ? (
+        <div
+          id={panelId}
+          data-task-stages-herdr-details=""
+          className="border-t border-dashed border-worktree-sidebar-border px-2.5 py-1.5"
+        >
+          <ul className="space-y-0.5">
+            {tabs.map((tab) => (
+              <li key={tab.terminal} className="flex min-w-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-pressed={tab.terminal === selected}
+                  title={tab.tab}
+                  onClick={() => select(tab.terminal)}
+                  className={`flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-left text-3xs hover:bg-foreground/8 ${
+                    tab.terminal === selected ? 'bg-foreground/8' : ''
+                  }`}
+                >
+                  <span className="min-w-0 truncate text-foreground">{tab.tab}</span>
+                  <span className="shrink-0 text-muted-foreground">{tab.role}</span>
+                  <span
+                    data-task-stages-tab-state={tab.state}
+                    className={`ml-auto shrink-0 rounded px-1 ${STATE_PILL[tab.state]}`}
+                  >
+                    {tab.state}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jump(tab.terminal)}
+                  title={t('taskStages.herdrCard.jumpHint', 'Jump to {{tab}} in Herdr', {
+                    tab: tab.tab
+                  })}
+                  className="shrink-0 cursor-pointer rounded border border-worktree-sidebar-border px-1 text-3xs text-foreground hover:bg-foreground/8"
+                >
+                  {t('taskStages.herdrCard.jump', 'Jump')}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {jumpError ? (
+            <div role="alert" className="mt-1 text-3xs text-destructive">
+              {t('taskStages.herdrCard.jumpFailed', 'Jump failed: {{error}}', { error: jumpError })}
+            </div>
+          ) : null}
+          {selected ? (
+            <div className="mt-1.5">
+              <div className="mb-0.5 flex items-center justify-between text-3xs text-muted-foreground">
+                <span>{t('taskStages.herdrCard.output', 'Last output')}</span>
+                <button
+                  type="button"
+                  onClick={() => load(selected)}
+                  disabled={current?.status === 'loading'}
+                  className="cursor-pointer rounded px-1 hover:bg-foreground/8 disabled:cursor-default disabled:opacity-50"
+                >
+                  {t('taskStages.herdrCard.refresh', 'Refresh')}
+                </button>
+              </div>
+              {current?.status === 'error' ? (
+                <div role="alert" className="text-3xs text-destructive">
+                  {current.message}
+                </div>
+              ) : (
+                <pre
+                  data-task-stages-herdr-output=""
+                  aria-busy={current?.status !== 'ready'}
+                  className="scrollbar-sleek max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-foreground/5 p-1.5 font-mono text-3xs leading-snug text-foreground/90"
+                >
+                  {current?.status === 'ready'
+                    ? current.text || t('taskStages.herdrCard.noOutput', '(no output)')
+                    : t('taskStages.herdrCard.loading', 'Loading…')}
+                </pre>
+              )}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>
