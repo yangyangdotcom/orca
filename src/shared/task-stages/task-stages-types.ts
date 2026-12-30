@@ -73,3 +73,9 @@ export type HerdrTabSummary = {
 
 export type HerdrTabReadResult = { ok: boolean; output: string; error?: string }
 export type HerdrTabFocusResult = { ok: boolean; error?: string }
+
+/** Claude Code permission answers from a Herdr card: Yes, Yes for this session, or Esc (No). */
+export type HerdrPermissionDecision = 'allow' | 'allow-session' | 'deny'
+/** hc send always presses Enter after pasting; submit: false is refused. */
+export type HerdrSendInputOptions = { submit?: boolean }
+export type HerdrInputResult = { ok: boolean; error?: string }

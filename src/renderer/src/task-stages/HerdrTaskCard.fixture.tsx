@@ -41,7 +41,7 @@ const MOCK_OUTPUT = [
   '✻ Worked for 1m 9s'
 ].join('\n')
 
-/** Stubs the two Herdr calls so the expanded card renders without the real backend. */
+/** Stubs the Herdr calls so the expanded card renders without the real backend. */
 function stubHerdrApi(): void {
   Reflect.set(window.api, 'taskStages', {
     snapshot: async () => ({}),
@@ -49,7 +49,9 @@ function stubHerdrApi(): void {
     setWorktrees: async () => undefined,
     onChanged: () => () => undefined,
     readHerdrTab: async () => ({ ok: true, output: MOCK_OUTPUT }),
-    focusHerdrTab: async () => ({ ok: true })
+    focusHerdrTab: async () => ({ ok: true }),
+    sendHerdrInput: async () => ({ ok: true }),
+    respondHerdrPermission: async () => ({ ok: true })
   })
 }
 
@@ -106,6 +108,30 @@ export const herdrCardExpanded = defineFixture({
   render: () => (
     <div className="p-3">
       <HerdrTaskCardList cards={[base]} />
+    </div>
+  ),
+  interact: (frame) => {
+    frame.querySelector<HTMLButtonElement>('[data-task-stages-herdr-card] > button')?.click()
+  }
+})
+
+export const herdrCardPermissionExpanded = defineFixture({
+  width: 300,
+  setup: stubHerdrApi,
+  render: () => (
+    <div className="p-3">
+      <HerdrTaskCardList
+        cards={[
+          {
+            ...base,
+            tabs: [
+              { terminal: 't2', tab: 'lele-client', role: 'build', state: 'permission' },
+              { terminal: 't3', tab: 'lele-client-review', role: 'review', state: 'idle' }
+            ],
+            flag: { kind: 'permission' }
+          }
+        ]}
+      />
     </div>
   ),
   interact: (frame) => {

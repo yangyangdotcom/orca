@@ -9,9 +9,12 @@ import { broadcastToAllWindows } from '../host/full-window-broadcast-port'
 import { ensureActiveOrcaProfile } from '../orca-profiles/profile-index-store'
 import { mainProcessState } from '../startup/main-process-state'
 import { TaskStagesService } from './task-stages-service'
+import { respondHerdrPermission, sendHerdrInput } from './herdr-input-actions'
+import { isHerdrPermissionDecision, parseSendHerdrInputArgs } from './herdr-input-commands'
 
 const MAX_KEY_LENGTH = 512
 const MAX_WORKTREES = 2000
+const MAX_TERMINAL_ID_LENGTH = 130
 
 let service: TaskStagesService | null = null
 
@@ -66,13 +69,29 @@ export function registerTaskStagesHandlers(
     await getService().setWorktrees(parseWorktreeRefs(worktrees))
   })
   ipc.handle('taskStages:readHerdrTab', (_event, terminal: unknown) =>
-    isShortString(terminal, 130)
+    isShortString(terminal, MAX_TERMINAL_ID_LENGTH)
       ? getService().readHerdrTab(terminal)
       : { ok: false, output: '', error: 'invalid terminal id' }
   )
   ipc.handle('taskStages:focusHerdrTab', (_event, terminal: unknown) =>
-    isShortString(terminal, 130)
+    isShortString(terminal, MAX_TERMINAL_ID_LENGTH)
       ? getService().focusHerdrTab(terminal)
       : { ok: false, error: 'invalid terminal id' }
+  )
+  ipc.handle(
+    'taskStages:sendHerdrInput',
+    (_event, terminal: unknown, text: unknown, options: unknown) => {
+      const parsed = parseSendHerdrInputArgs(terminal, text, options)
+      return 'error' in parsed
+        ? { ok: false, error: parsed.error }
+        : sendHerdrInput(getService().herdrInputDeps(), parsed.terminal, parsed.text, {
+            submit: parsed.submit
+          })
+    }
+  )
+  ipc.handle('taskStages:respondHerdrPermission', (_event, terminal: unknown, decision: unknown) =>
+    isShortString(terminal, MAX_TERMINAL_ID_LENGTH) && isHerdrPermissionDecision(decision)
+      ? respondHerdrPermission(getService().herdrInputDeps(), terminal, decision)
+      : { ok: false, error: 'invalid permission response' }
   )
 }

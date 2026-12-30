@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
 import type { HerdrTabSummary, SessionState } from '../../../shared/task-stages/task-stages-types'
 import type { TaskStageCardModel } from './task-stage-card-model'
+import { HerdrPermissionButtons, HerdrReplyBox } from './HerdrTabInputControls'
 import { TaskStageFlagBadge } from './TaskStageFlagBadge'
 import { TaskStageStepStrip } from './TaskStageStepStrip'
 
@@ -176,7 +177,10 @@ export function HerdrTaskCard({
         >
           <ul className="space-y-0.5">
             {tabs.map((tab) => (
-              <li key={tab.terminal} className="flex min-w-0 items-center gap-1.5">
+              <li
+                key={tab.terminal}
+                className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5"
+              >
                 <button
                   type="button"
                   aria-pressed={tab.terminal === selected}
@@ -205,6 +209,13 @@ export function HerdrTaskCard({
                 >
                   {t('taskStages.herdrCard.jump', 'Jump')}
                 </button>
+                {tab.state === 'permission' ? (
+                  <HerdrPermissionButtons
+                    terminal={tab.terminal}
+                    tabName={tab.tab}
+                    onSent={() => select(tab.terminal)}
+                  />
+                ) : null}
               </li>
             ))}
           </ul>
@@ -241,6 +252,12 @@ export function HerdrTaskCard({
                     : t('taskStages.herdrCard.loading', 'Loading…')}
                 </pre>
               )}
+              <HerdrReplyBox
+                key={selected}
+                terminal={selected}
+                tabName={tabs.find((tab) => tab.terminal === selected)?.tab ?? selected}
+                onSent={() => load(selected)}
+              />
             </div>
           ) : null}
         </div>

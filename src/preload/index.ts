@@ -234,6 +234,10 @@ const api = {
     setWorktrees: (worktrees) => ipcRenderer.invoke('taskStages:setWorktrees', worktrees),
     readHerdrTab: (terminal) => ipcRenderer.invoke('taskStages:readHerdrTab', terminal),
     focusHerdrTab: (terminal) => ipcRenderer.invoke('taskStages:focusHerdrTab', terminal),
+    sendHerdrInput: (terminal, text, options) =>
+      ipcRenderer.invoke('taskStages:sendHerdrInput', terminal, text, options),
+    respondHerdrPermission: (terminal, decision) =>
+      ipcRenderer.invoke('taskStages:respondHerdrPermission', terminal, decision),
     onChanged: (listener) =>
       subscribeToIpc('taskStages:changed', (_event, snapshot) => listener(snapshot))
   } satisfies TaskStagesApi

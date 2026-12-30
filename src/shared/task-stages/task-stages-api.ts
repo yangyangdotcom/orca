@@ -1,4 +1,7 @@
 import type {
+  HerdrInputResult,
+  HerdrPermissionDecision,
+  HerdrSendInputOptions,
   HerdrTabFocusResult,
   HerdrTabReadResult,
   TaskStage,
@@ -11,7 +14,9 @@ export const TASK_STAGES_IPC_CHANNELS = [
   'taskStages:setOverride',
   'taskStages:setWorktrees',
   'taskStages:readHerdrTab',
-  'taskStages:focusHerdrTab'
+  'taskStages:focusHerdrTab',
+  'taskStages:sendHerdrInput',
+  'taskStages:respondHerdrPermission'
 ] as const
 export const TASK_STAGES_CHANGED_CHANNEL = 'taskStages:changed'
 
@@ -22,5 +27,16 @@ export type TaskStagesApi = {
   setWorktrees: (worktrees: TaskStagesWorktreeRef[]) => Promise<void>
   readHerdrTab: (terminal: string) => Promise<HerdrTabReadResult>
   focusHerdrTab: (terminal: string) => Promise<HerdrTabFocusResult>
+  /** Types one line into a known Herdr tab and presses Enter (`hc send`, never --force). Local Herdr only. */
+  sendHerdrInput: (
+    terminal: string,
+    text: string,
+    options?: HerdrSendInputOptions
+  ) => Promise<HerdrInputResult>
+  /** Answers the permission dialog a known Herdr tab is showing (`hc keys`). Local Herdr only. */
+  respondHerdrPermission: (
+    terminal: string,
+    decision: HerdrPermissionDecision
+  ) => Promise<HerdrInputResult>
   onChanged: (listener: (snapshot: TaskStagesSnapshot) => void) => () => void
 }

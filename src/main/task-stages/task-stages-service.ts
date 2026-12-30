@@ -9,6 +9,7 @@ import {
   isTaskStage,
   type HerdrTabFocusResult,
   type HerdrTabReadResult,
+  type SessionState,
   type TaskStage,
   type TaskStageSession,
   type TaskStageTaskSnapshot,
@@ -17,13 +18,14 @@ import {
 } from '../../shared/task-stages/task-stages-types'
 import {
   defaultCommandRunner,
-  herdrStateToSessionState,
+  herdrReadSessionState,
   readHerdrSessions,
   type CommandRunner,
   type HerdrReadResult,
   type HerdrSessionRead
 } from './herdr-bridge'
 import { defaultRaise, tailHerdrOutput } from './herdr-tab-actions'
+import type { HerdrInputDeps } from './herdr-input-actions'
 import {
   assertSafeHerdrInvocation,
   hcReadInvocation,
@@ -54,6 +56,8 @@ const VANISHED_TASK_GRACE_MS = 15 * 60_000
 /** Working terminals' screens are sampled this often for stall detection. */
 const WORKING_SCREEN_SAMPLE_MS = 60_000
 const UNCHECKED_ITEM = /^\s*[-*+] \[ \] (.+)$/
+/** After typing into a tab, poll again soon so its state pill catches up. */
+const INPUT_REPOLL_MS = 1_500
 
 export type TaskStagesServiceDeps = {
   profileDir: string
@@ -124,6 +128,8 @@ export class TaskStagesService {
   private screens = new Map<string, ScreenActivity>()
   private lastSeen = new Map<string, { task: TaskStageTaskSnapshot; seenAt: number }>()
   private warnedShape = false
+  /** Terminals in the latest successful Herdr poll and their state: the only input targets. */
+  private knownTerminals = new Map<string, SessionState>()
 
   constructor(private readonly deps: TaskStagesServiceDeps) {
     this.snapshot = this.disabledSnapshot()
@@ -243,6 +249,23 @@ export class TaskStagesService {
     }
   }
 
+  /** For the user-clicked input actions in herdr-input-actions.ts (reply, permission answers). */
+  herdrInputDeps(): HerdrInputDeps {
+    return {
+      settings: () => this.herdrActionSettings(),
+      // Read after settings(), which reloads the config.
+      herdrConfig: () => this.config.herdr,
+      knownState: (terminal) => this.knownTerminals.get(terminal),
+      run: this.deps.run ?? defaultCommandRunner,
+      // pollNow clears the regular timer, so this only brings the next poll forward.
+      afterInput: () => {
+        if (!this.stopped) {
+          setTimeout(() => void this.pollNow(), INPUT_REPOLL_MS)
+        }
+      }
+    }
+  }
+
   /** Runs one poll; concurrent callers share it, so polls never overlap. */
   pollNow(): Promise<void> {
     if (!this.polling) {
@@ -300,6 +323,9 @@ export class TaskStagesService {
 
   private async pollOnce(): Promise<void> {
     await this.reloadConfigIfChanged()
+    if (!this.config.enabled || !this.config.herdr.enabled) {
+      this.knownTerminals.clear()
+    }
     if (!this.config.enabled) {
       this.publish(this.disabledSnapshot())
       return
@@ -406,6 +432,9 @@ export class TaskStagesService {
       return this.keepLastSeen(now, new Set(), false)
     }
     const byTerminal = new Map(herdr.terminals.map((t) => [t.terminal, t]))
+    this.knownTerminals = new Map(
+      herdr.terminals.map((t) => [t.terminal, herdrReadSessionState(t)])
+    )
     for (const terminal of this.screens.keys()) {
       if (!byTerminal.has(terminal)) {
         this.screens.delete(terminal)
@@ -436,7 +465,7 @@ export class TaskStagesService {
         id: read.terminal,
         name: read.tab,
         role: roleOfTabName(read.tab, this.config.roles),
-        state: read.live ? herdrStateToSessionState(read.state, read.permission) : 'exited',
+        state: herdrReadSessionState(read),
         lastActivityAt: this.lastActivityOf(read),
         ...(read.lastMessage ? { lastMessage: read.lastMessage } : {})
       }))

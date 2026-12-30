@@ -85,6 +85,11 @@ export function herdrStateToSessionState(
   }
 }
 
+/** A polled terminal's session state; a finished terminal is exited. */
+export function herdrReadSessionState(read: HerdrSessionRead): SessionState {
+  return read.live ? herdrStateToSessionState(read.state, read.permission) : 'exited'
+}
+
 export const defaultCommandRunner: CommandRunner = defaultRunner
 
 async function defaultRunner(invocation: HerdrInvocation, timeoutMs: number): Promise<string> {
@@ -98,7 +103,8 @@ async function defaultRunner(invocation: HerdrInvocation, timeoutMs: number): Pr
   return stdout
 }
 
-function compilePatterns(sources: string[]): readonly RegExp[] {
+/** herdr.permissionPatterns as regexes; an empty list uses the built-in Claude Code patterns. */
+export function compilePermissionPatterns(sources: string[]): readonly RegExp[] {
   return sources.length > 0
     ? sources.map((source) => new RegExp(source, 'im'))
     : DEFAULT_PERMISSION_SCREEN_PATTERNS
@@ -150,7 +156,7 @@ export async function readHerdrSessions(
     return { online: false, shapeMismatch: true, terminals: [], machines: {} }
   }
   const listed = parseHerdrAppLs(spacesDoc, herdr.spaces, herdr.machine)
-  const patterns = compilePatterns(herdr.permissionPatterns)
+  const patterns = compilePermissionPatterns(herdr.permissionPatterns)
 
   const read = await mapLimit(listed, DETAIL_CONCURRENCY, async (terminal) => {
     let getFailed = false
