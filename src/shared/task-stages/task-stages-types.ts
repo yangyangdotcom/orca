@@ -43,6 +43,8 @@ export type TaskStagesSnapshot = {
   overrides: Record<string, TaskStage>
   /** Regular-expression sources for approval requests; empty uses the engine defaults. */
   approvalPhrases?: string[]
+  /** Tab-name suffixes per role, so Orca tabs are classified like Herdr tabs. */
+  roles?: { plan: string[]; review: string[]; build: string[] }
 }
 
 /** A board worktree the renderer asks main to read checklists for. */

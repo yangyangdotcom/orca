@@ -95,6 +95,10 @@ describe('decideTaskStage', () => {
     })
     expect(decideTaskStage({ task: t, current: 'needs-you', override: null }).stage).toBe('done')
   })
+  it('keeps review when the build tab is only idle', () => {
+    const t = task({ sessions: [s({ role: 'build', state: 'done' })] })
+    expect(decideTaskStage({ task: t, current: 'review', override: null }).stage).toBe('review')
+  })
   it('never moves build back to plan', () => {
     const t = task({ sessions: [s({ role: 'plan', state: 'working' })] })
     expect(decideTaskStage({ task: t, current: 'build', override: null }).stage).toBe('build')

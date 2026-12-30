@@ -113,7 +113,11 @@ export function decideTaskStage(input: {
   if (
     current &&
     STAGE_RANK[next.stage] < STAGE_RANK[current] &&
-    !ALLOWED_BACKWARD.has(`${current}>${next.stage}`)
+    // Going back needs live work in the earlier stage, not an idle tab left over from it.
+    !(
+      ALLOWED_BACKWARD.has(`${current}>${next.stage}`) &&
+      task.sessions.some((x) => x.role === next.stage && x.state === 'working')
+    )
   ) {
     return { stage: current, reason: `kept ${current}; ${next.reason}` }
   }

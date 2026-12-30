@@ -235,7 +235,8 @@ export class TaskStagesService {
       stageIds: this.config.stageIds,
       tasks: [...herdrTasks, ...orcaTasks],
       overrides: this.overrides,
-      approvalPhrases: this.config.approvalPhrases
+      approvalPhrases: this.config.approvalPhrases,
+      roles: this.config.roles
     })
   }
 

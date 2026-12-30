@@ -7,6 +7,7 @@ import { getWorktreeHostIdentity } from '../../../../../../shared/worktree/host-
 import WorktreeCard from '../../workspace-card/surface/WorktreeCard'
 import { useTranslate } from '@/i18n/use-translate'
 import { useUiLanguageRevision } from '@/i18n/use-ui-language-revision'
+import TaskStageCardExtras from '@/task-stages/TaskStageCardExtras'
 
 type WorkspaceKanbanCardProps = {
   worktree: Worktree
@@ -79,6 +80,7 @@ function WorkspaceKanbanCard({
         onContextMenuSelect={(event) => onContextMenuSelect(event, worktree)}
         onAssignWorkspaceStatus={onAssignWorkspaceStatus}
       />
+      <TaskStageCardExtras worktree={worktree} />
     </div>
   )
 }

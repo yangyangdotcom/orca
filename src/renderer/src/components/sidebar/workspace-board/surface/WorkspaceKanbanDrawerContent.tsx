@@ -31,6 +31,7 @@ import {
 import type { WorkspaceKanbanDrawerProps } from './WorkspaceKanbanDrawer'
 import { appStoreActions } from '@/store/actions'
 import { useLatestHandler } from '@/lib/use-latest-handler'
+import { useTaskStageAutoWrite } from '@/task-stages/use-task-stage-auto-write'
 
 export default function WorkspaceKanbanDrawerContent({
   leftSidebarStyle,
@@ -41,6 +42,7 @@ export default function WorkspaceKanbanDrawerContent({
   onOpenChange,
   onMenuOpenChange
 }: WorkspaceKanbanDrawerProps): React.JSX.Element {
+  useTaskStageAutoWrite()
   const allWorktrees = useAllWorktrees()
   const folderWorkspaces = useAppStore((s) => selectFolderWorkspaces(s))
   const repoMap = useRepoMap()
