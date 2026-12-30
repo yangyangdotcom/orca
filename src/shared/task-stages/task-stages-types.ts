@@ -1,0 +1,47 @@
+export type TaskStage = 'plan' | 'build' | 'review' | 'needs-you' | 'done'
+export const TASK_STAGES: readonly TaskStage[] = ['plan', 'build', 'review', 'needs-you', 'done']
+
+export type TaskRole = 'plan' | 'build' | 'review'
+export type ChecklistStepState = 'todo' | 'in-progress' | 'done'
+export type ChecklistStep = { label: string; state: ChecklistStepState }
+export type SessionState = 'working' | 'permission' | 'idle' | 'done' | 'exited' | 'unknown'
+
+export type TaskStageSession = {
+  /** Orca pane key or Herdr terminal id. */
+  id: string
+  /** Tab name. */
+  name: string
+  role: TaskRole
+  state: SessionState
+  lastActivityAt: number | null
+  lastMessage?: string
+}
+
+export type TaskStageTaskSnapshot = {
+  /** "<game>/<task>" for Herdr, or the worktree id for Orca-only cards. */
+  key: string
+  game: string
+  task: string
+  worktreePath: string | null
+  sessions: TaskStageSession[]
+  checklist: ChecklistStep[] | null
+  checklistSource: 'file' | 'agent-todos' | null
+  openDecisionForBen: boolean
+  prMerged: boolean
+  hostOnline: boolean
+}
+
+export type TaskStagesSnapshot = {
+  enabled: boolean
+  generatedAt: number
+  stallMinutes: number
+  stageIds: Record<TaskStage, string>
+  tasks: TaskStageTaskSnapshot[]
+  overrides: Record<string, TaskStage>
+}
+
+export type TaskFlag = { kind: 'permission' | 'stalled' | 'offline'; minutes?: number } | null
+
+export function isTaskStage(value: unknown): value is TaskStage {
+  return typeof value === 'string' && (TASK_STAGES as readonly string[]).includes(value)
+}
