@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest'
+import { normalizeTaskStagesConfig } from './task-stages-config'
+
+describe('normalizeTaskStagesConfig', () => {
+  it('fills defaults', () => {
+    const c = normalizeTaskStagesConfig({ enabled: true })
+    expect(c.enabled).toBe(true)
+    expect(c.stallMinutes).toBe(10)
+    expect(c.pollSeconds).toBe(5)
+    expect(c.checklist.default).toBe('.orca/steps.md')
+    expect(c.stageIds).toEqual({
+      plan: 'todo',
+      build: 'in-progress',
+      review: 'in-review',
+      'needs-you': 'needs-you',
+      done: 'completed'
+    })
+    expect(c.herdr.enabled).toBe(false)
+    expect(c.herdr.commandPrefix).toEqual([])
+  })
+  it('disables on garbage', () => {
+    expect(normalizeTaskStagesConfig('nope').enabled).toBe(false)
+    expect(normalizeTaskStagesConfig({ enabled: 'yes' }).enabled).toBe(false)
+  })
+  it('clamps bad numbers', () => {
+    expect(
+      normalizeTaskStagesConfig({ enabled: true, stallMinutes: -3, pollSeconds: 0 }).stallMinutes
+    ).toBe(10)
+    expect(normalizeTaskStagesConfig({ enabled: true, pollSeconds: 0 }).pollSeconds).toBe(5)
+  })
+  it('accepts the spec spelling needsYou and a remote Herdr wrapper', () => {
+    const c = normalizeTaskStagesConfig({
+      enabled: true,
+      stageIds: { needsYou: 'status-5' },
+      herdr: { enabled: true, commandPrefix: ['ssh', 'desktop'], machine: 'desktop', pins: 7 }
+    })
+    expect(c.stageIds['needs-you']).toBe('status-5')
+    expect(c.stageIds.plan).toBe('todo')
+    expect(c.herdr.commandPrefix).toEqual(['ssh', 'desktop'])
+    expect(c.herdr.machine).toBe('desktop')
+    expect(c.herdr.pins).toEqual({})
+  })
+  it('drops approval phrases that are not valid regular expressions', () => {
+    const c = normalizeTaskStagesConfig({ enabled: true, approvalPhrases: ['ok to push', '(['] })
+    expect(c.approvalPhrases).toEqual(['ok to push'])
+  })
+})
