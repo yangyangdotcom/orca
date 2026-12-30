@@ -133,6 +133,10 @@ export function decideTaskFlag(input: {
   if (task.sessions.some((x) => x.state === 'permission')) {
     return { kind: 'permission' }
   }
+  // Session times are stale while the host is unreachable, so they must not read as a stall.
+  if (!task.hostOnline) {
+    return { kind: 'offline' }
+  }
   let worst = 0
   for (const x of task.sessions) {
     if (x.state !== 'working' || x.lastActivityAt === null) {
@@ -145,9 +149,6 @@ export function decideTaskFlag(input: {
   }
   if (worst > 0) {
     return { kind: 'stalled', minutes: worst }
-  }
-  if (!task.hostOnline) {
-    return { kind: 'offline' }
   }
   return null
 }

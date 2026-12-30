@@ -23,6 +23,7 @@ import {
   useTaskStagesStore
 } from './task-stages-store'
 import { readOrcaSessions, readPrMerged } from './use-task-stage-cards'
+import { useHerdrLaneCards } from './use-herdr-lane-cards'
 
 const TICK_MS = 5_000
 
@@ -213,6 +214,7 @@ export function useTaskStageAutoWrite(): void {
   }, [worktrees])
 
   useEffect(() => followTaskStages(), [])
+  useHerdrLaneCards(enabled)
 
   const refsKey = useMemo(() => {
     if (!enabled) {

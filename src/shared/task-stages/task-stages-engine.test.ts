@@ -147,6 +147,13 @@ describe('decideTaskFlag', () => {
     const t = task({ sessions: [s({ state: 'idle', lastActivityAt: NOW - 60 * 60_000 })] })
     expect(decideTaskFlag({ task: t, now: NOW, stallMinutes: 10 })).toBeNull()
   })
+  it('offline host is not shown as a stall', () => {
+    const t = task({
+      hostOnline: false,
+      sessions: [s({ state: 'working', lastActivityAt: NOW - 60 * 60_000 })]
+    })
+    expect(decideTaskFlag({ task: t, now: NOW, stallMinutes: 10 })).toEqual({ kind: 'offline' })
+  })
   it('offline host', () => {
     expect(
       decideTaskFlag({ task: task({ hostOnline: false }), now: NOW, stallMinutes: 10 })
