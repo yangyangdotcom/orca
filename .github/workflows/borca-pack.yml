@@ -5,6 +5,9 @@ name: Borca Pack
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'borca-pack-*'
 
 permissions:
   contents: read
