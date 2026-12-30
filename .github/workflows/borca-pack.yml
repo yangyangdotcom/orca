@@ -223,7 +223,12 @@ jobs:
           fi
           # The updater reads the latest non-draft, non-prerelease release; never mark it as a prerelease.
           shopt -s nullglob
-          assets=(*.exe *.blockmap latest.yml *.dmg *.zip latest-mac.yml)
+          assets=()
+          for asset in *.exe *.blockmap latest.yml *.dmg *.zip latest-mac.yml; do
+            if [[ -f "$asset" ]]; then
+              assets+=("$asset")
+            fi
+          done
           if [ ! -f latest-mac.yml ]; then
             echo "::warning::No macOS build in this release (latest-mac.yml missing); macOS users will not see this version."
           fi
