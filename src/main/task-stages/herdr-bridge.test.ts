@@ -7,6 +7,7 @@ import {
   readHerdrSessions,
   type CommandRunner
 } from './herdr-bridge'
+import { groupHerdrTabsIntoTasks } from '../../shared/task-stages/task-stages-roles'
 import { assertReadOnlyHerdrInvocation, parseJsonDocuments } from './herdr-commands'
 import { screenShowsPermissionPrompt } from './herdr-permission-screen'
 
@@ -341,5 +342,139 @@ describe('readHerdrSessions', () => {
     expect(() =>
       assertReadOnlyHerdrInvocation(settings, { command: 'hc', args: ['get', 't1;rm', '--json'] })
     ).toThrow()
+  })
+})
+
+describe('numeric tab names and plain shells', () => {
+  const term = (
+    terminal: string,
+    name: string | null,
+    app: string | null,
+    status: string | null
+  ) => ({
+    terminal,
+    pane: `p:${terminal}`,
+    status,
+    app,
+    name,
+    sub_agents: []
+  })
+  const numericLs = {
+    spaces: [
+      {
+        name: 'xiaoyao',
+        machine: null,
+        tabs: [
+          { name: '1', terminals: [term('t43', 'xiaoyao-checklist-backend', 'claude', 'idle')] },
+          { name: '2', terminals: [term('t44', null, 'pwsh', null)] },
+          { name: 'xiaoyao-plan', terminals: [term('t45', 'ignored-name', null, null)] }
+        ]
+      },
+      {
+        name: 'zv40',
+        machine: 'mac-mini',
+        tabs: [
+          { name: '3', terminals: [term('mac-mini/t6', 'zv40-tidy', 'zsh', null)] },
+          { name: '4', terminals: [term('mac-mini/t7', 'e30-code', 'codex', null)] },
+          { name: '5', terminals: [term('mac-mini/t9', null, 'zsh', null)] }
+        ]
+      }
+    ]
+  }
+  const config = normalizeTaskStagesConfig({ enabled: true, herdr: { enabled: true } })
+
+  it('falls back to the terminal name for blank or numeric tab names', () => {
+    const tabs = parseHerdrAppLs(numericLs, []).map((t) => [t.terminal, t.tab])
+    expect(tabs).toEqual([
+      ['t43', 'xiaoyao-checklist-backend'],
+      ['t44', '2'],
+      ['t45', 'xiaoyao-plan'],
+      ['mac-mini/t6', 'zv40-tidy'],
+      ['mac-mini/t7', 'e30-code'],
+      ['mac-mini/t9', '5']
+    ])
+    const blank = parseHerdrAppLs(
+      { spaces: [{ name: 's', tabs: [{ terminals: [term('t1', 'real-name', 'claude', null)] }] }] },
+      []
+    )
+    expect(blank[0]).toMatchObject({ tab: 'real-name', app: 'claude', status: null })
+  })
+
+  it('turns those sessions into task cards', () => {
+    const tabs = parseHerdrAppLs(numericLs, []).map((t) => ({
+      space: t.space,
+      tab: t.tab,
+      terminal: t.terminal,
+      machine: t.machine
+    }))
+    const keys = [...groupHerdrTabsIntoTasks(tabs).keys()]
+    expect(keys).toContain('xiaoyao/xiaoyao-checklist-backend')
+    expect(keys).toContain('mac-mini:zv40/zv40-tidy')
+    expect(keys).toContain('mac-mini:zv40/e30-code')
+    expect(keys.some((k) => k.endsWith('/2') || k.endsWith('/5'))).toBe(false)
+  })
+
+  it('skips idle plain shells but keeps agents, named tasks and legacy data', async () => {
+    const calls: string[] = []
+    const run: CommandRunner = async ({ args }) => {
+      calls.push(args.join(' '))
+      if (args[0] === 'ls') {
+        return JSON.stringify(numericLs)
+      }
+      if (args[0] === 'get') {
+        return JSON.stringify({ ...hcGetT1, status: { state: 'idle' } })
+      }
+      return 'screen'
+    }
+    const result = await readHerdrSessions(config, run)
+    const gets = calls.filter((c) => c.startsWith('get')).map((c) => c.split(' ')[1])
+    expect(gets.sort()).toEqual(['mac-mini/t6', 'mac-mini/t7', 't43', 't45'].sort())
+    expect(calls.some((c) => c.includes('t44') || c.includes('mac-mini/t9'))).toBe(false)
+    expect(result.terminals).toHaveLength(6)
+    expect(result.machines).toEqual({ '': true, 'mac-mini': true })
+
+    const legacy = {
+      spaces: [{ name: 's', tabs: [{ name: '1', terminals: [{ terminal: 't1' }] }] }]
+    }
+    const legacyCalls: string[] = []
+    await readHerdrSessions(config, async ({ args }) => {
+      legacyCalls.push(args[0]!)
+      return args[0] === 'ls' ? JSON.stringify(legacy) : '{}'
+    })
+    expect(legacyCalls).toContain('get')
+  })
+
+  it('does not mark a machine offline for skipped shells, nor hide failed polling', async () => {
+    const onlyShells = {
+      spaces: [
+        {
+          name: 's',
+          machine: 'm',
+          tabs: [{ name: '1', terminals: [term('m/t1', null, 'bash', null)] }]
+        }
+      ]
+    }
+    const shells = await readHerdrSessions(config, async () => JSON.stringify(onlyShells))
+    expect(shells.machines).toEqual({ m: true })
+
+    const mixed = {
+      spaces: [
+        {
+          name: 's',
+          machine: 'm',
+          tabs: [
+            { name: '1', terminals: [term('m/t1', null, 'bash', null)] },
+            { name: 's-task', terminals: [term('m/t2', null, 'claude', 'working')] }
+          ]
+        }
+      ]
+    }
+    const failed = await readHerdrSessions(config, async ({ args }) => {
+      if (args[0] === 'ls') {
+        return JSON.stringify(mixed)
+      }
+      throw new Error('timeout')
+    })
+    expect(failed.machines).toEqual({ m: false })
   })
 })

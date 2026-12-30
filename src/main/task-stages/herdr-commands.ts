@@ -96,6 +96,8 @@ export type HerdrTerminal = {
   terminal: string
   app: string | null
   status: string | null
+  /** True when `ls` had neither an `app` nor a `status` key (legacy data); never skipped. */
+  legacyLs?: true
   /** Herdr machine this terminal's space lives on; null = this computer. */
   machine: string | null
   /** True only when `ls` itself marks the space/machine unreachable (never inferred here). */
@@ -210,14 +212,21 @@ export function parseHerdrAppLs(
     const unreachable = spaceMarkedUnreachable(space)
     for (const rawTab of Array.isArray(space.tabs) ? space.tabs : []) {
       const tab = rec(rawTab)
-      const tabName = optStr(tab?.name)
-      if (!tab || !tabName) {
+      if (!tab) {
         continue
       }
+      const ownTabName = optStr(tab.name)
       for (const rawTerminal of Array.isArray(tab.terminals) ? tab.terminals : []) {
         const terminal = rec(rawTerminal)
         const id = optStr(terminal?.terminal)
         if (!terminal || !id || !isHerdrTerminalId(id)) {
+          continue
+        }
+        // Herdr names tabs "1", "2"... and keeps the real session name on the terminal.
+        const terminalName = optStr(terminal.name)
+        const tabName =
+          (!ownTabName || /^\d+$/.test(ownTabName)) && terminalName ? terminalName : ownTabName
+        if (!tabName) {
           continue
         }
         out.push({
@@ -226,6 +235,7 @@ export function parseHerdrAppLs(
           terminal: id,
           app: optStr(terminal.app),
           status: optStr(terminal.status),
+          ...(!('app' in terminal) && !('status' in terminal) ? { legacyLs: true as const } : {}),
           machine: spaceMachine,
           ...(unreachable ? { unreachable: true } : {})
         })
@@ -233,6 +243,26 @@ export function parseHerdrAppLs(
     }
   }
   return out
+}
+
+const PLAIN_SHELLS = new Set(['pwsh', 'powershell', 'cmd', 'sh', 'bash', 'zsh', 'fish'])
+
+/**
+ * A plain shell with no agent activity in `ls` has nothing for hc get / hc read to find.
+ * Legacy data without app/status keys, an unreachable-marked space, and named task tabs
+ * (anything but a numeric / space-named tab) are always polled.
+ */
+export function isIdlePlainShell(t: HerdrTerminal): boolean {
+  if (t.legacyLs || t.unreachable) {
+    return false
+  }
+  const app = (t.app ?? '').toLowerCase().replace(/\.exe$/, '')
+  const status = (t.status ?? '').toLowerCase()
+  if ((app !== '' && !PLAIN_SHELLS.has(app)) || (status !== '' && status !== 'idle')) {
+    return false
+  }
+  const tab = t.tab.trim().toLowerCase()
+  return tab === '' || /^\d+$/.test(tab) || tab === t.space.trim().toLowerCase()
 }
 
 /** `hc get <t> --json`: { cwd, state: live|finished, status: { app, state }, status_ms, foreground: { cwd } }. */

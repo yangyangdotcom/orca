@@ -49,7 +49,7 @@ export type TaskStagesConfig = {
 export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
   enabled: false,
   stallMinutes: 10,
-  pollSeconds: 5,
+  pollSeconds: 10,
   stageIds: {
     plan: 'todo',
     build: 'in-progress',

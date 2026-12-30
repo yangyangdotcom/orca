@@ -28,7 +28,7 @@ Cards in any other column (a status you added for something else) are never move
 {
   "enabled": true,
   "stallMinutes": 10,
-  "pollSeconds": 5,
+  "pollSeconds": 10,
   "stageIds": {
     "plan": "todo",
     "build": "in-progress",
@@ -69,7 +69,7 @@ Cards in any other column (a status you added for something else) are never move
 | Key                          | Meaning                                                                                                                                                                                                                                                                                  |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `stallMinutes`               | A `working` session with no activity this long gets the red "Stalled Nm" flag (1–240, default 10).                                                                                                                                                                                       |
-| `pollSeconds`                | How often main polls Herdr and the notes files (2–120, default 5). Over the Tailscale mesh, 10 is kinder.                                                                                                                                                                                |
+| `pollSeconds`                | How often main polls Herdr and the notes files (2–120, default 10; over the Tailscale mesh slower is kinder).                                                                                                                                                                            |
 | `stageIds`                   | Status id per stage. `needsYou` is accepted as a spelling of `needs-you`.                                                                                                                                                                                                                |
 | `dlRoot`                     | Folder that holds the `<game>-dev-notes` folders. Notes files are only read under `dlRoot`, the task worktree, or the worktree's parent folder.                                                                                                                                          |
 | `checklist.patterns`         | Tried in order. Placeholders: `{dlRoot}`, `{game}` (Herdr space), `{stem}` (tab name without the role suffix, e.g. `xiaoyao-stats-sx-gap`), `{task}` (stem without `<game>-`, e.g. `stats-sx-gap`), `{worktree}`, `{repoParent}`. A pattern whose placeholder has no value is skipped.   |
@@ -152,7 +152,7 @@ Everything below was modeled on `/workspace/herdr-migrate/app.txt`, `hc-help.txt
 8. **Terminal ids** match `[A-Za-z0-9][A-Za-z0-9._-]*` with an optional `machine/` prefix. Ids outside that are skipped, because the SSH wrapper re-joins argv into a remote command line.
 9. **SSH wrapper**: Windows OpenSSH runs the joined command through the default shell; binary paths with spaces would need quoting and are not supported.
 10. **Working folder**: `foreground.cwd` is where Claude runs (the task worktree), `cwd` where the terminal started. On the Mac these are desktop paths (`C:\…`) that never match a Mac worktree, so tasks show as Herdr cards unless `taskWorktrees` maps them.
-11. **Tab names** are the session names (`zhangxin-stats-align`); tabs named only by a number, or exactly the space name, are ignored.
+11. **Tab names** are the session names (`zhangxin-stats-align`); a tab whose name is blank or only a number (Herdr's `1`, `2`) takes its terminal's own `name` (`terminals[].name`, e.g. `xiaoyao-checklist-backend`), and is ignored only when the terminal has none; tabs named exactly the space name are ignored too.
 12. **Permission dialog text**: Claude Code's dialog contains "Do you want to…", "needs your permission", a `❯ 1. Yes` option or "Allow … once/always". Only the last 25 lines are checked, and only for terminals that are not working.
-13. **Command cost**: each command has a 5 s timeout; `hc get` runs for every terminal (4 at a time) and `hc read` for every non-working terminal on every poll. With many tabs over the mesh, raise `pollSeconds`.
+13. **Command cost**: each command has a 5 s timeout; `hc get` runs for every terminal (4 at a time) and `hc read` for every non-working terminal on every poll, except idle plain shells: when `ls` gives `app`/`status` and the app is empty or a shell (`pwsh`, `powershell`, `cmd`, `sh`, `bash`, `zsh`, `fish`), the status is empty or `idle`, and the tab is unnamed (numeric or the space name), neither command runs. Agent apps, any other status, named tabs, and legacy `ls` output without `app`/`status` keys are still polled. Skipped shells are not counted as failed calls, so they never mark a machine offline, and a machine with only skipped shells stays reachable unless `ls` marks it down. With many tabs over the mesh, raise `pollSeconds`.
 14. **Windows execution**: `herdr-app.exe` and `hc.exe` are real executables (Orca's command runner also handles `.cmd` shims).

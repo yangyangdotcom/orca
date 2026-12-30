@@ -5,6 +5,7 @@ import {
   hcGetInvocation,
   hcReadInvocation,
   herdrAppLsInvocation,
+  isIdlePlainShell,
   HERDR_COMMAND_TIMEOUT_MS,
   parseHcGet,
   parseHerdrAppLs,
@@ -151,6 +152,8 @@ export async function readHerdrSessions(
 
   const read = await mapLimit(listed, DETAIL_CONCURRENCY, async (terminal) => {
     let getFailed = false
+    // Plain idle shells are not polled; they are neither a failed call nor proof of reachability.
+    const skipped = isIdlePlainShell(terminal)
     let detail: HerdrTerminalDetail = {
       cwd: null,
       state: terminal.status,
@@ -158,6 +161,9 @@ export async function readHerdrSessions(
       live: true
     }
     try {
+      if (skipped) {
+        throw new Error('plain shell skipped')
+      }
       if (terminal.unreachable) {
         // ls already says the machine is down; skip hc so it does not burn the 5 s timeout per terminal.
         throw new Error('machine unreachable')
@@ -168,13 +174,14 @@ export async function readHerdrSessions(
       detail = { ...got, state: got.state ?? terminal.status }
     } catch {
       // Keep the ls status; a single unreachable terminal must not drop the task.
-      getFailed = true
+      getFailed = !skipped
     }
     let permission = false
     let lastMessage: string | undefined
     let screenHash: string | undefined
     const working = detail.state === 'working'
     if (
+      !skipped &&
       !terminal.unreachable &&
       !getFailed &&
       detail.live &&
@@ -191,14 +198,17 @@ export async function readHerdrSessions(
         // Screen text only refines the flag; missing it is not an error.
       }
     }
-    return { terminal, detail, permission, lastMessage, screenHash, getFailed }
+    return { terminal, detail, permission, lastMessage, screenHash, getFailed, skipped }
   })
   const machineOf = (t: HerdrTerminal): string => t.machine ?? LOCAL_MACHINE_KEY
   const machines: Record<string, boolean> = {}
   for (const machine of new Set(read.map((r) => machineOf(r.terminal)))) {
-    machines[machine] = !read
-      .filter((r) => machineOf(r.terminal) === machine)
-      .every((r) => r.terminal.unreachable === true || r.getFailed)
+    // Skipped shells never count as failures; with only skipped shells, only an ls marker says down.
+    const here = read.filter((r) => machineOf(r.terminal) === machine)
+    const polled = here.filter((r) => !r.skipped)
+    machines[machine] = !(polled.length > 0 ? polled : here).every(
+      (r) => r.terminal.unreachable === true || r.getFailed
+    )
   }
   const terminals: HerdrSessionRead[] = read.map((r) => ({
     ...r.terminal,

@@ -6,7 +6,7 @@ describe('normalizeTaskStagesConfig', () => {
     const c = normalizeTaskStagesConfig({ enabled: true })
     expect(c.enabled).toBe(true)
     expect(c.stallMinutes).toBe(10)
-    expect(c.pollSeconds).toBe(5)
+    expect(c.pollSeconds).toBe(10)
     expect(c.checklist.default).toBe('.orca/steps.md')
     expect(c.stageIds).toEqual({
       plan: 'todo',
@@ -26,7 +26,7 @@ describe('normalizeTaskStagesConfig', () => {
     expect(
       normalizeTaskStagesConfig({ enabled: true, stallMinutes: -3, pollSeconds: 0 }).stallMinutes
     ).toBe(10)
-    expect(normalizeTaskStagesConfig({ enabled: true, pollSeconds: 0 }).pollSeconds).toBe(5)
+    expect(normalizeTaskStagesConfig({ enabled: true, pollSeconds: 0 }).pollSeconds).toBe(10)
   })
   it('accepts the spec spelling needsYou and a remote Herdr wrapper', () => {
     const c = normalizeTaskStagesConfig({
