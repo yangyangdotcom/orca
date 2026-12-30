@@ -44,6 +44,10 @@ import type {
 } from './updater-state'
 import { resolveWindowsUpdateInstallDirectory } from './windows-update-install-directory'
 
+// Borca: never talk to upstream stablyai/orca releases. Flip only if Borca gets its own feed.
+// Not applied under Vitest so the upstream updater tests keep exercising the real updater.
+const BORCA_UPDATES_DISABLED = process.env.VITEST === undefined
+
 export type UpdaterSetupOptions = UpdateNudgeStore &
   UpdaterSettingsSource & {
     getMainWindow?: () => BrowserWindow | null
@@ -67,18 +71,32 @@ export class UpdaterSetup {
   })
 
   checkForUpdates(): void {
+    if (BORCA_UPDATES_DISABLED) {
+      return
+    }
     this.updater.checks.checkInBackground()
   }
 
   checkForUpdatesFromMenu(options?: UpdateCheckOptions): void {
+    if (BORCA_UPDATES_DISABLED) {
+      // Borca: report "up to date" instead of offering upstream builds.
+      this.updater.status.send({ state: 'not-available', userInitiated: true })
+      return
+    }
     this.updater.checks.checkFromMenu(options)
   }
 
   downloadUpdate(automatic = false): void {
+    if (BORCA_UPDATES_DISABLED) {
+      return
+    }
     this.updater.downloads.download(automatic)
   }
 
   applyAutomaticUpdatesSetting(): void {
+    if (BORCA_UPDATES_DISABLED) {
+      return
+    }
     const { settings, status, schedule, results, monitors, downloads } = this.updater
     if (!settings.areBackgroundChecksEnabled()) {
       schedule.clear()
@@ -224,7 +242,8 @@ export class UpdaterSetup {
       })
     }
 
-    if (!app.isPackaged) {
+    // Borca: skip electron-updater setup so no feed is configured and no background check is armed.
+    if (!app.isPackaged || BORCA_UPDATES_DISABLED) {
       return
     }
 

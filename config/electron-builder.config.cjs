@@ -197,7 +197,8 @@ const extraMetadata = buildElectronBuilderExtraMetadata({
 })
 // Separate dev-channel repos: 24 hourly tags/day would evict stable/RC from the ten-entry release feed; isolate adhoc from hourly subscribers too.
 const devChannelRepo = isHourlyChannel ? 'orca-hourly' : isAdhocChannel ? 'orca-adhoc' : null
-const appId = 'com.stablyai.orca'
+// Borca: distinct identity so it installs beside official Orca.
+const appId = 'com.yangyangdotcom.borca'
 // Freshness checks need immutable build identity, not skill bytes or runtime network access.
 const skillFreshnessResources = {
   from: 'resources/skills',
@@ -357,7 +358,7 @@ const ORCA_MAC_TEAM_ID = '6CX3WHS9HZ'
 /** @type {import('electron-builder').Configuration} */
 module.exports = {
   appId,
-  productName: 'Orca',
+  productName: 'Borca',
   protocols: [{ name: 'Orca', schemes: ['orca'] }],
   releaseInfo: createUpdateManifestReleaseInfo(),
   toolsets: { appimage: '1.0.3' },
@@ -366,7 +367,9 @@ module.exports = {
   // Re-enable once Windows signing moves to Azure Artifact Signing.
   // electron-builder only accepts disableAsarIntegrity at top level, so scope it to Windows builds.
   ...(isWindowsBuild ? { disableAsarIntegrity: true } : {}),
-  ...(Object.keys(extraMetadata).length > 0 ? { extraMetadata } : {}),
+  // Borca: Electron derives the packaged userData dir from package.json "name" (no productName),
+  // so override it to keep Borca's profile apart from official Orca's "orca" dir.
+  extraMetadata: { ...extraMetadata, name: 'borca' },
   directories: {
     buildResources: 'resources/build'
   },

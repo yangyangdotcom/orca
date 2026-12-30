@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import type { AppIdentity } from '../../../shared/app-lifecycle/identity/app-identity'
 
-const BASE_APP_NAME = 'Orca'
-const BASE_APP_USER_MODEL_ID = 'com.stablyai.orca'
+// Borca: packaged identity differs from official Orca so both can be installed side by side.
+const BASE_APP_NAME = 'Borca'
+const BASE_APP_USER_MODEL_ID = 'com.yangyangdotcom.borca'
 const MAX_LABEL_LENGTH = 80
 
 export type DevInstanceIdentity = AppIdentity & {
