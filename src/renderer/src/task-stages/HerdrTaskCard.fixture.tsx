@@ -1,6 +1,7 @@
 import { defineFixture } from '../component-fixtures/component-fixture'
 import type { TaskStageCardModel } from './task-stage-card-model'
 import { HerdrTaskCardList } from './HerdrTaskCard'
+import { useTaskStagesStore } from './task-stages-store'
 
 const base: TaskStageCardModel = {
   key: 'xiaoyao/xiaoyao-stats-sx-gap',
@@ -68,7 +69,34 @@ function stubHerdrApi(): void {
     readHerdrTab: async () => ({ ok: true, output: MOCK_OUTPUT }),
     focusHerdrTab: async () => ({ ok: true }),
     sendHerdrInput: async () => ({ ok: true }),
-    respondHerdrPermission: async () => ({ ok: true })
+    respondHerdrPermission: async () => ({ ok: true }),
+    setProjectClaudeAccount: async () => ({ ok: true })
+  })
+}
+
+/** Claude accounts from task-stages.json, with the base card's repo routed to "zhy". */
+function stubClaudeAccounts(): void {
+  stubHerdrApi()
+  useTaskStagesStore.setState({
+    snapshot: {
+      enabled: true,
+      generatedAt: 1,
+      stallMinutes: 10,
+      stageIds: {
+        plan: 'todo',
+        build: 'in-progress',
+        review: 'in-review',
+        'needs-you': 'needs-you',
+        done: 'completed'
+      },
+      tasks: [],
+      overrides: {},
+      claudeAccounts: {
+        zhy: { label: 'zhy', configDir: 'C:/Users/User/.claude-zhy' },
+        duricor: { label: 'duricor', configDir: 'C:/Users/User/.claude-duricor' }
+      },
+      projectClaudeAccount: { [base.repo!.path]: 'zhy' }
+    }
   })
 }
 
@@ -155,6 +183,21 @@ export const herdrCardPermissionExpanded = defineFixture({
             flag: { kind: 'permission' }
           }
         ]}
+      />
+    </div>
+  ),
+  interact: (frame) => {
+    frame.querySelector<HTMLButtonElement>('[data-task-stages-herdr-card] > button')?.click()
+  }
+})
+
+export const herdrCardClaudeAccount = defineFixture({
+  width: 300,
+  setup: stubClaudeAccounts,
+  render: () => (
+    <div className="p-3">
+      <HerdrTaskCardList
+        cards={[base, { ...base, key: 'lele/lele', game: 'lele', task: 'lele' }]}
       />
     </div>
   ),

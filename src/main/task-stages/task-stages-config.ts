@@ -6,6 +6,11 @@ import {
 } from '../../shared/task-stages/task-stages-roles'
 import type { TaskStage } from '../../shared/task-stages/task-stages-types'
 import {
+  parseClaudeAccounts,
+  parseProjectClaudeAccount,
+  type TaskStagesClaudeAccount
+} from '../../shared/task-stages/task-stages-claude-account'
+import {
   DEFAULT_HC_COMMAND,
   DEFAULT_HC_READ_LINES,
   DEFAULT_HERDR_APP_COMMAND
@@ -55,6 +60,10 @@ export type TaskStagesConfig = {
   approvalPhrases: string[]
   herdr: TaskStagesHerdrConfig
   git: TaskStagesGitConfig
+  /** Claude accounts Borca may route its own terminals to (task-stages-claude-account.ts). */
+  claudeAccounts: Record<string, TaskStagesClaudeAccount>
+  /** Repo/worktree path, Herdr space or project name → claudeAccounts key; unset = Default. */
+  projectClaudeAccount: Record<string, string>
 }
 
 export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
@@ -92,7 +101,9 @@ export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
     permissionPatterns: [],
     screenLines: DEFAULT_HC_READ_LINES
   },
-  git: { enabled: true, repoPaths: {} }
+  git: { enabled: true, repoPaths: {} },
+  claudeAccounts: {},
+  projectClaudeAccount: {}
 }
 
 type Raw = Record<string, unknown>
@@ -205,7 +216,9 @@ export function normalizeTaskStagesConfig(rawValue: unknown): TaskStagesConfig {
     },
     approvalPhrases: validRegexSources(strList(raw.approvalPhrases, [])),
     herdr: normalizeHerdr(raw.herdr),
-    git: normalizeGit(raw.git)
+    git: normalizeGit(raw.git),
+    claudeAccounts: parseClaudeAccounts(raw.claudeAccounts),
+    projectClaudeAccount: parseProjectClaudeAccount(raw.projectClaudeAccount)
   }
 }
 

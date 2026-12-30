@@ -30,6 +30,22 @@ describe('normalizeTaskStagesConfig', () => {
       false
     )
   })
+  it('reads Claude account routing defensively', () => {
+    expect(normalizeTaskStagesConfig({ enabled: true }).claudeAccounts).toEqual({})
+    expect(normalizeTaskStagesConfig({ enabled: true }).projectClaudeAccount).toEqual({})
+    const c = normalizeTaskStagesConfig({
+      enabled: true,
+      claudeAccounts: {
+        zhy: { label: 'zhy', configDir: 'C:/Users/User/.claude-zhy' },
+        bad: { label: 'bad', configDir: 'relative' }
+      },
+      projectClaudeAccount: { 'C:/DL/mayou': 'zhy', mayou: 7 }
+    })
+    expect(c.claudeAccounts).toEqual({
+      zhy: { label: 'zhy', configDir: 'C:/Users/User/.claude-zhy' }
+    })
+    expect(c.projectClaudeAccount).toEqual({ 'C:/DL/mayou': 'zhy' })
+  })
   it('disables on garbage', () => {
     expect(normalizeTaskStagesConfig('nope').enabled).toBe(false)
     expect(normalizeTaskStagesConfig({ enabled: 'yes' }).enabled).toBe(false)

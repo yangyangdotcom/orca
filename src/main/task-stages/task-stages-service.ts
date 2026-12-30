@@ -184,6 +184,12 @@ export class TaskStagesService {
     this.publish({ ...this.snapshot, overrides: next })
   }
 
+  /** task-stages.json was rewritten by Borca (Claude account picker): reload it and republish. */
+  async configChanged(): Promise<void> {
+    this.configMtimeMs = -1
+    await this.pollNow()
+  }
+
   /** Settings for user-triggered Herdr actions; null when the bridge/feature is disabled. */
   private async herdrActionSettings(): Promise<HerdrCommandSettings | null> {
     await this.reloadConfigIfChanged()
@@ -335,7 +341,9 @@ export class TaskStagesService {
       overrides: this.overrides,
       approvalPhrases: this.config.approvalPhrases,
       roles: this.config.roles,
-      workItemLinks: this.config.herdr.workItemLinks
+      workItemLinks: this.config.herdr.workItemLinks,
+      claudeAccounts: this.config.claudeAccounts,
+      projectClaudeAccount: this.config.projectClaudeAccount
     })
   }
 

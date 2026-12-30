@@ -32,6 +32,7 @@ import { withClaudeNeverPromptedFreshStart } from './claude-never-prompted-resum
 import { withClaudeOwnFolderResume } from './claude-own-folder-resume'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/workspace/identity/floating-workspace-id'
 import type { PtySpawnIpcArgs } from './spawn-types'
+import { routeTaskStagesClaudeAccount } from '../../../task-stages/task-stages-claude-account-spawn'
 
 type TrustInput = Parameters<typeof applyAgentWorkspaceTrustToSpawn>[0]
 
@@ -153,6 +154,16 @@ export async function assemblePtySpawnLaunchOptions(input: PtySpawnLaunchOptions
   const projectEnv = connectionId
     ? {}
     : await resolveTerminalProjectEnv(input.store, args.worktreeId)
+  // Borca: CLAUDE_CONFIG_DIR for a project mapped in task-stages.json; a no-op otherwise.
+  await routeTaskStagesClaudeAccount({
+    env,
+    worktreeId: args.worktreeId,
+    cwd: input.cwd,
+    store: input.store,
+    projectEnv,
+    settings,
+    localHostShell: isLocalHostShell && input.expectedWslDistro === null
+  })
   const mcp = await withSpawnTerminalMcpServers(input, {
     launchAgent,
     command: await withClaudeOwnFolderResume(input, resumeCommand, launchAgent, shell, {

@@ -11,6 +11,8 @@ import { mainProcessState } from '../startup/main-process-state'
 import { TaskStagesService } from './task-stages-service'
 import { respondHerdrPermission, sendHerdrInput } from './herdr-input-actions'
 import { isHerdrPermissionDecision, parseSendHerdrInputArgs } from './herdr-input-commands'
+import { parseProjectClaudeAccountUpdate } from '../../shared/task-stages/task-stages-claude-account'
+import { setProjectClaudeAccountInProfile } from './task-stages-claude-account-file'
 
 const MAX_KEY_LENGTH = 512
 const MAX_WORKTREES = 2000
@@ -94,4 +96,20 @@ export function registerTaskStagesHandlers(
       ? respondHerdrPermission(getService().herdrInputDeps(), terminal, decision)
       : { ok: false, error: 'invalid permission response' }
   )
+  ipc.handle('taskStages:setProjectClaudeAccount', async (_event, update: unknown) => {
+    const parsed = parseProjectClaudeAccountUpdate(update)
+    if (!parsed) {
+      return { ok: false, error: 'invalid Claude account change' }
+    }
+    // Writes only Borca's own task-stages.json, in the active profile folder.
+    const result = await setProjectClaudeAccountInProfile(
+      activeProfileDirectory(),
+      parsed,
+      (path, contents) => writeFileAtomically(path, contents)
+    )
+    if (result.ok) {
+      await getService().configChanged()
+    }
+    return result
+  })
 }

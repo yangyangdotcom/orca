@@ -4,6 +4,8 @@ import type {
   HerdrSendInputOptions,
   HerdrTabFocusResult,
   HerdrTabReadResult,
+  ProjectClaudeAccountResult,
+  ProjectClaudeAccountUpdate,
   TaskStage,
   TaskStagesSnapshot,
   TaskStagesWorktreeRef
@@ -16,7 +18,8 @@ export const TASK_STAGES_IPC_CHANNELS = [
   'taskStages:readHerdrTab',
   'taskStages:focusHerdrTab',
   'taskStages:sendHerdrInput',
-  'taskStages:respondHerdrPermission'
+  'taskStages:respondHerdrPermission',
+  'taskStages:setProjectClaudeAccount'
 ] as const
 export const TASK_STAGES_CHANGED_CHANNEL = 'taskStages:changed'
 
@@ -38,5 +41,9 @@ export type TaskStagesApi = {
     terminal: string,
     decision: HerdrPermissionDecision
   ) => Promise<HerdrInputResult>
+  /** Writes projectClaudeAccount in Borca's own task-stages.json only (never ~/.claude or a repo). */
+  setProjectClaudeAccount: (
+    update: ProjectClaudeAccountUpdate
+  ) => Promise<ProjectClaudeAccountResult>
   onChanged: (listener: (snapshot: TaskStagesSnapshot) => void) => () => void
 }

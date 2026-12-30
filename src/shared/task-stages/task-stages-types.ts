@@ -86,7 +86,14 @@ export type TaskStagesSnapshot = {
   roles?: { plan: string[]; review: string[]; build: string[] }
   /** herdr.workItemLinks: Tasks-tab work item → Herdr task, for the Tasks-tab matcher. */
   workItemLinks?: Record<string, string>
+  /** task-stages.json claudeAccounts / projectClaudeAccount, for the card's account picker. */
+  claudeAccounts?: Record<string, { label: string; configDir: string }>
+  projectClaudeAccount?: Record<string, string>
 }
+
+/** A Claude account picker change: set (or with account null, remove) `key`, after dropping `clear`. */
+export type ProjectClaudeAccountUpdate = { key: string; account: string | null; clear?: string[] }
+export type ProjectClaudeAccountResult = { ok: boolean; error?: string }
 
 /** A board worktree the renderer asks main to read checklists for. */
 export type TaskStagesWorktreeRef = { id: string; path: string; name: string }

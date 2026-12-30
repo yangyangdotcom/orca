@@ -4,6 +4,7 @@ import type { HerdrTabSummary, SessionState } from '../../../shared/task-stages/
 import type { TaskStageCardModel } from './task-stage-card-model'
 import { HerdrPermissionButtons, HerdrReplyBox } from './HerdrTabInputControls'
 import { HerdrRepoPrLine } from './HerdrRepoPrLine'
+import { HerdrClaudeAccountPicker, HerdrClaudeAccountPill } from './HerdrClaudeAccountPicker'
 import { TaskStageFlagBadge } from './TaskStageFlagBadge'
 import { TaskStageStepStrip } from './TaskStageStepStrip'
 
@@ -161,8 +162,13 @@ export function HerdrTaskCard({
             <TaskStageFlagBadge flag={card.flag} override={null} floating={false} />
           </span>
         </span>
-        <span className="block truncate px-2.5 pb-1.5 pt-0.5 text-3xs text-muted-foreground">
-          {t('taskStages.herdrCard.tabs', 'Herdr · {{tabs}}', { tabs: card.tabNames.join(', ') })}
+        <span className="flex min-w-0 items-center gap-1 px-2.5 pb-1.5 pt-0.5 text-3xs text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate">
+            {t('taskStages.herdrCard.tabs', 'Herdr · {{tabs}}', {
+              tabs: card.tabNames.join(', ')
+            })}
+          </span>
+          {!expanded ? <HerdrClaudeAccountPill card={card} /> : null}
         </span>
         {!expanded && (card.repo || card.pr) ? (
           <span className="-mt-1 block px-2.5 pb-1.5">
@@ -186,6 +192,7 @@ export function HerdrTaskCard({
               <HerdrRepoPrLine repo={card.repo} pr={card.pr} detailed />
             </div>
           ) : null}
+          <HerdrClaudeAccountPicker card={card} />
           <ul className="space-y-0.5">
             {tabs.map((tab) => (
               <li

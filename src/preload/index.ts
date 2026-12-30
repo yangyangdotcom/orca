@@ -238,6 +238,8 @@ const api = {
       ipcRenderer.invoke('taskStages:sendHerdrInput', terminal, text, options),
     respondHerdrPermission: (terminal, decision) =>
       ipcRenderer.invoke('taskStages:respondHerdrPermission', terminal, decision),
+    setProjectClaudeAccount: (update) =>
+      ipcRenderer.invoke('taskStages:setProjectClaudeAccount', update),
     onChanged: (listener) =>
       subscribeToIpc('taskStages:changed', (_event, snapshot) => listener(snapshot))
   } satisfies TaskStagesApi
