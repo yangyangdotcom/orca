@@ -4,6 +4,8 @@ Shows every task on the Workspace Board in one of five stages (Plan, Build, Revi
 
 The feature is off unless `task-stages.json` exists in the Orca profile folder with `"enabled": true`. Without it the board behaves exactly as upstream.
 
+**Before anything else: the board must exist in the profile.** Upstream freezes `workspaceBoardAvailable` on a profile's first load: profiles saved before the rollout keep the Workspace board, new profiles never get it (`new-profile-cohort-seeds.ts`). If Orca on the MacBook is a fresh install, its profile has no board, and this feature has nothing to draw on. Check that the rail shows the **Workspace board** button while the Workspaces list is open. If it is missing, Ben has to decide what to do; this patch does not change the rollout gate.
+
 ## 1. Zero-code stage setup (columns only)
 
 Statuses are stored per Orca profile (`ui.workspaceStatuses`), not per repo. Open the Workspace Board, then **Board settings → Statuses**:
@@ -16,4 +18,139 @@ Statuses are stored per Orca profile (`ui.workspaceStatuses`), not per repo. Ope
 
 Renaming keeps a status id. A newly added status gets an id seeded from its default label (`Status 5` → `status-5`), not from the name you type later, so the Needs you column usually has id `status-5`. Either put that id in `stageIds["needs-you"]`, or leave the default `needs-you`: when a configured id does not exist, the board falls back to the status whose label is the stage name (`Plan`, `Build`, `Review`, `Needs you`, `Done`, case-insensitive). If neither is found, that stage is never written.
 
-This gives the columns only. Moving cards automatically needs the config file below.
+Cards in any other column (a status you added for something else) are never moved automatically.
+
+## 2. Config file
+
+`<userData>/profiles/<id>/task-stages.json` (`userData` is `%APPDATA%\orca` on Windows, `~/Library/Application Support/orca` on macOS; dev builds use their own profile). The file is re-read when it changes; no restart is needed.
+
+```json
+{
+  "enabled": true,
+  "stallMinutes": 10,
+  "pollSeconds": 5,
+  "stageIds": {
+    "plan": "todo",
+    "build": "in-progress",
+    "review": "in-review",
+    "needs-you": "needs-you",
+    "done": "completed"
+  },
+  "dlRoot": "C:/Users/User/Documents/DL",
+  "checklist": {
+    "default": ".orca/steps.md",
+    "patterns": [
+      "{dlRoot}/{game}-dev-notes/steps-{task}.md",
+      "{dlRoot}/{game}-dev-notes/steps-{stem}.md"
+    ]
+  },
+  "decisions": { "patterns": ["{dlRoot}/{game}-dev-notes/decisions-for-ben.md"] },
+  "roles": {
+    "plan": ["-plan", "-planner"],
+    "review": ["-review"],
+    "build": ["-client", "-server", "-align", "-parity"]
+  },
+  "approvalPhrases": [],
+  "herdr": {
+    "enabled": true,
+    "herdrApp": "herdr-app",
+    "hc": "hc",
+    "commandPrefix": [],
+    "machine": null,
+    "spaces": ["fanqie", "xiaoyao", "zhangxin", "mayou", "lele", "jinbaolai"],
+    "taskWorktrees": {},
+    "pins": {},
+    "permissionPatterns": [],
+    "screenLines": 25
+  }
+}
+```
+
+| Key                          | Meaning                                                                                                                                                                                                                                                                                  |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stallMinutes`               | A `working` session with no activity this long gets the red "Stalled Nm" flag (1–240, default 10).                                                                                                                                                                                       |
+| `pollSeconds`                | How often main polls Herdr and the notes files (2–120, default 5). Over the Tailscale mesh, 10 is kinder.                                                                                                                                                                                |
+| `stageIds`                   | Status id per stage. `needsYou` is accepted as a spelling of `needs-you`.                                                                                                                                                                                                                |
+| `dlRoot`                     | Folder that holds the `<game>-dev-notes` folders. Notes files are only read under `dlRoot`, the task worktree, or the worktree's parent folder.                                                                                                                                          |
+| `checklist.patterns`         | Tried in order. Placeholders: `{dlRoot}`, `{game}` (Herdr space), `{stem}` (tab name without the role suffix, e.g. `xiaoyao-stats-sx-gap`), `{task}` (stem without `<game>-`, e.g. `stats-sx-gap`), `{worktree}`, `{repoParent}`. A pattern whose placeholder has no value is skipped.   |
+| `checklist.default`          | Tried last, relative to the task worktree.                                                                                                                                                                                                                                               |
+| `decisions.patterns`         | An unchecked `- [ ]` line in this file that names the task (its `{task}` or `{stem}`) means a decision is waiting for Ben. If the game has only one open task, any unchecked line counts.                                                                                                |
+| `roles`                      | Tab-name suffixes per role. Any tab that is not Plan or Review counts as Build.                                                                                                                                                                                                          |
+| `approvalPhrases`            | Regular expressions (case-insensitive). A session whose turn has finished and whose last screen text matches one is asking Ben to approve a push/PR/merge, which puts the task in Needs you. Empty uses the built-ins (English and Chinese, e.g. "May I push…", "等 Ben", "要不要合并"). |
+| `herdr.herdrApp`, `herdr.hc` | Commands for Herdr. A bare name is looked up on PATH; on Windows use the full paths, e.g. `C:/Users/User/AppData/Local/Programs/herdr-core/hc.exe`.                                                                                                                                      |
+| `herdr.commandPrefix`        | Argv put in front of every Herdr command, e.g. `["ssh", "desktop"]` to run them on the desktop. Empty runs them locally.                                                                                                                                                                 |
+| `herdr.machine`              | Only spaces on this Herdr machine. `null` accepts every machine, `""` only this computer, `"desktop"` only spaces whose `machine` is `desktop`.                                                                                                                                          |
+| `herdr.spaces`               | Space names to read. Empty reads every space.                                                                                                                                                                                                                                            |
+| `herdr.taskWorktrees`        | Task key (`"<space>/<stem>"`) → worktree path, when the sessions' cwd does not identify the Orca worktree.                                                                                                                                                                               |
+| `herdr.pins`                 | `"<space>/<tab>"` → task key, for game-level tabs (`"lele/lele-client": "lele/lele-ui"`). Unpinned game-level tabs join the game's only task, or form a task named after the game.                                                                                                       |
+| `herdr.permissionPatterns`   | Regular expressions matched against the last screen lines; empty uses the built-ins.                                                                                                                                                                                                     |
+
+Manual stage changes (dragging a card) are saved in `task-stages-overrides.json` next to the config, not in worktree metadata. A card with a manual stage shows a **Manual** chip; click it to follow the automatic stage again.
+
+## 3. How stages and flags are decided
+
+The engine (`src/shared/task-stages/task-stages-engine.ts`) runs for each card; first match wins:
+
+1. Manual override.
+2. **Done**: PR merged (Orca's review cache), or every checklist step done and every session closed while the card was in Review or Needs you. Done never moves back automatically.
+3. **Needs you** (only while no build or review session is working): an open decision for Ben in the decisions file, or a finished session asking Ben to approve a push/PR/merge/deploy, or every step done with the review finished.
+4. **Review**: a review session is working, or one has started after Build.
+5. **Build**: a build session has started, or a checklist step is ticked or in progress.
+6. **Plan**: a planner session exists.
+7. Otherwise the card keeps its stage. Going back is allowed only Review → Build and Needs you → Build/Review, and only while a session of that earlier stage is actually working.
+
+Tool permission prompts never change the stage. Flags (red badge on the card, highest first):
+
+- **Needs permission**: a session is `blocked` (Herdr) or `blocked`/`waiting` (Orca), or the Herdr screen shows a permission dialog.
+- **Desktop offline** (grey): Herdr did not answer. Cards keep their last stage and sessions, and stalls are not computed from the stale times.
+- **Stalled Nm**: a `working` session with no activity for `stallMinutes`. Activity is the latest of the agent status time, Herdr's `status_ms`, and the last real change of the Herdr screen. Working screens are sampled once a minute, with digits and spinner glyphs ignored so a ticking timer does not count. A Herdr `error` status counts as working, so it turns into a stall after the threshold.
+
+## 4. Checklist format (planner and builder briefs)
+
+Add this paragraph to the planner brief:
+
+> When you write the plan, also write the build steps for this task to `<game>-dev-notes/steps-<task>.md` (or `.orca/steps.md` in the task worktree) as a markdown task list under a `## Build steps` heading: one line per step, `- [ ] step`. Keep each step under 80 characters and at most 40 steps.
+
+And this to each builder brief:
+
+> When you start a step in `steps-<task>.md`, change its mark to `- [~]`. When it is done and verified, change it to `- [x]`. Do not edit other lines.
+
+Rules: only lines under `## Build steps` (or `## 构建步骤`) count, up to the next heading of the same or higher level; with no such heading every checklist line in the file counts. Nested items count. `- [X]` counts as done. Prose between items is fine.
+
+On the board, Build cards show one segment per step (filled done, striped in progress, empty todo) and `done/total`; hover lists the steps, click expands them. Review cards show only the count.
+
+Claude's own todo list is **not** used as a fallback yet (see the report's "left undone").
+
+## 5. Herdr bridge
+
+Main polls Herdr read-only. The only commands it can run are `herdr-app ls`, `hc get <terminal> --json` and `hc read <terminal> --lines <N>`; `src/main/task-stages/herdr-commands.ts` builds exactly these and refuses anything else (`send`, `--force`, other verbs, odd terminal ids) before spawning. Nothing is ever typed into Herdr.
+
+Each Herdr task becomes a card. If a session's working folder (`foreground.cwd`, else `cwd`) is inside an Orca worktree, or `herdr.taskWorktrees` maps the task to one, the task drives that worktree's card. Otherwise it gets a read-only **Herdr card** in the lane of its stage (dashed border, no drag, selection or menu). Closed tabs keep their card for 15 minutes.
+
+### MacBook reading DESKTOP-DR4BFHS
+
+Two ways, both config-only:
+
+1. **Herdr mesh (preferred).** If the Mac's Herdr has the desktop added as a machine, the Mac's own `herdr-app ls` lists the desktop's spaces with `"machine": "<name>"` and terminal ids `<name>/t3v`, and the Mac's `hc get desktop/t3v --json` reaches them. Config: `"herdrApp": "herdr-app"`, `"hc": "hc"` (or their full macOS paths), `"machine": "<desktop machine name from hc machine ls>"`.
+2. **SSH wrapper.** `"commandPrefix": ["ssh", "desktop"]`, with `herdrApp`/`hc` set to the Windows paths (no spaces in them). Every command then runs on the desktop.
+
+Notes files (`steps-*.md`, `decisions-for-ben.md`) live on the desktop. The Mac reads them only if `dlRoot` points at a local copy or mount of `C:\Users\User\Documents\DL`. Otherwise the strip and the decisions signal are simply absent; stages still move from session state.
+
+## 6. Herdr assumptions to verify against real data
+
+Everything below was modeled on `/workspace/herdr-migrate/app.txt`, `hc-help.txt` and `hc-skill.txt` (herdr-app 0.1.21); nothing was run against a real Herdr. All of it lives in `src/main/task-stages/herdr-commands.ts` (and the screen patterns in `herdr-permission-screen.ts`), so a mismatch is a change to those two files only.
+
+1. **`herdr-app ls` output** is one JSON object `{ spaces: [{ id, name, folder, machine, active, tabs: [{ id, name, active, settled, terminals: [{ terminal, pane, status, app, name, sub_agents }] }] }], recent: [] }`. In the captured sample the section headers were shifted (the `ls` section was empty and this JSON appeared under `home`), so the parser also accepts several concatenated JSON documents and takes the first one with a `spaces` array. A different shape shows the host as offline and logs one warning.
+2. **`herdr-app ls` needs the Herdr window open** ("in the open window"). With the window closed the command is expected to fail, and the board shows "Desktop offline". Verify what it really does when the window is closed or minimized.
+3. **Remote spaces on the Mac** appear with `machine` set to the machine name and ids prefixed `machine/` (seen for `laptop` and `mac-mini` in the sample). The desktop's machine name on Ben's Mac is unknown; `hc machine ls` shows it.
+4. **`hc get <machine>/<t> --json`** works from the Mac across the mesh and returns `cwd`, `state` (`live`/`finished`), `status: { app, state }`, `status_ms` (epoch ms) and `foreground: { cwd }`, as in the `t1` sample.
+5. **`hc read <t> --lines N`** prints plain text when piped (the hc manual says `read` is text, not JSON), and returns just the screen while the status is `working`/`blocked`/`error`.
+6. **Status words** are `idle`, `working`, `done`, `blocked`, `error`, or null for plain programs, both in `hc get` (`status.state`) and in `herdr-app ls` (`terminals[].status`; the sample only had null there). `blocked` means a person is needed (permission or a question) and is shown as Needs permission.
+7. **`status_ms`** is the time of the last status change, not of the last output, so a long `working` turn keeps an old `status_ms`. That is why working screens are also sampled for changes.
+8. **Terminal ids** match `[A-Za-z0-9][A-Za-z0-9._-]*` with an optional `machine/` prefix. Ids outside that are skipped, because the SSH wrapper re-joins argv into a remote command line.
+9. **SSH wrapper**: Windows OpenSSH runs the joined command through the default shell; binary paths with spaces would need quoting and are not supported.
+10. **Working folder**: `foreground.cwd` is where Claude runs (the task worktree), `cwd` where the terminal started. On the Mac these are desktop paths (`C:\…`) that never match a Mac worktree, so tasks show as Herdr cards unless `taskWorktrees` maps them.
+11. **Tab names** are the session names (`zhangxin-stats-align`); tabs named only by a number, or exactly the space name, are ignored.
+12. **Permission dialog text**: Claude Code's dialog contains "Do you want to…", "needs your permission", a `❯ 1. Yes` option or "Allow … once/always". Only the last 25 lines are checked, and only for terminals that are not working.
+13. **Command cost**: each command has a 5 s timeout; `hc get` runs for every terminal (4 at a time) and `hc read` for every non-working terminal on every poll. With many tabs over the mesh, raise `pollSeconds`.
+14. **Windows execution**: `herdr-app.exe` and `hc.exe` are real executables (Orca's command runner also handles `.cmd` shims).
