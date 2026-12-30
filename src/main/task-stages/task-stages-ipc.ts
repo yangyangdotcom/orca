@@ -13,6 +13,14 @@ import { respondHerdrPermission, sendHerdrInput } from './herdr-input-actions'
 import { isHerdrPermissionDecision, parseSendHerdrInputArgs } from './herdr-input-commands'
 import { parseProjectClaudeAccountUpdate } from '../../shared/task-stages/task-stages-claude-account'
 import { setProjectClaudeAccountInProfile } from './task-stages-claude-account-file'
+import { parseCreateLinearIssueArgs } from '../../shared/task-stages/task-stages-linear-targets'
+import { taskStagesConfigPath } from './task-stages-config'
+import {
+  createLinearIssueForTask,
+  herdrTaskLookup,
+  listLinearTeamsForTaskStages,
+  orcaLinearClient
+} from './task-stages-linear-create'
 
 const MAX_KEY_LENGTH = 512
 const MAX_WORKTREES = 2000
@@ -111,5 +119,26 @@ export function registerTaskStagesHandlers(
       await getService().configChanged()
     }
     return result
+  })
+  ipc.handle('taskStages:listLinearTeams', () =>
+    listLinearTeamsForTaskStages(orcaLinearClient, (message) => console.warn(message))
+  )
+  ipc.handle('taskStages:createLinearIssueForTask', async (_event, args: unknown) => {
+    const parsed = parseCreateLinearIssueArgs(args)
+    if ('error' in parsed) {
+      return { ok: false, code: 'invalid', error: parsed.error }
+    }
+    // Creates one Linear issue; the only local write is herdr.workItemLinks in task-stages.json.
+    return createLinearIssueForTask(
+      {
+        linear: orcaLinearClient,
+        lookup: herdrTaskLookup(() => getService().current()),
+        configPath: taskStagesConfigPath(activeProfileDirectory()),
+        writeFile: (path, contents) => writeFileAtomically(path, contents),
+        refresh: () => getService().configChanged(),
+        warn: (message) => console.warn(message)
+      },
+      parsed
+    )
   })
 }

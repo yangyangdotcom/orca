@@ -1,4 +1,6 @@
 import type {
+  CreateLinearIssueForTaskArgs,
+  CreateLinearIssueForTaskResult,
   HerdrInputResult,
   HerdrPermissionDecision,
   HerdrSendInputOptions,
@@ -7,6 +9,7 @@ import type {
   ProjectClaudeAccountResult,
   ProjectClaudeAccountUpdate,
   TaskStage,
+  TaskStagesLinearTeam,
   TaskStagesSnapshot,
   TaskStagesWorktreeRef
 } from './task-stages-types'
@@ -19,7 +22,9 @@ export const TASK_STAGES_IPC_CHANNELS = [
   'taskStages:focusHerdrTab',
   'taskStages:sendHerdrInput',
   'taskStages:respondHerdrPermission',
-  'taskStages:setProjectClaudeAccount'
+  'taskStages:setProjectClaudeAccount',
+  'taskStages:listLinearTeams',
+  'taskStages:createLinearIssueForTask'
 ] as const
 export const TASK_STAGES_CHANGED_CHANNEL = 'taskStages:changed'
 
@@ -45,5 +50,11 @@ export type TaskStagesApi = {
   setProjectClaudeAccount: (
     update: ProjectClaudeAccountUpdate
   ) => Promise<ProjectClaudeAccountResult>
+  /** Teams of every connected Linear workspace (Orca's Linear accounts); [] when none. */
+  listLinearTeams: () => Promise<TaskStagesLinearTeam[]>
+  /** Creates one ordinary Linear issue, then writes herdr.workItemLinks in task-stages.json only. */
+  createLinearIssueForTask: (
+    args: CreateLinearIssueForTaskArgs
+  ) => Promise<CreateLinearIssueForTaskResult>
   onChanged: (listener: (snapshot: TaskStagesSnapshot) => void) => () => void
 }

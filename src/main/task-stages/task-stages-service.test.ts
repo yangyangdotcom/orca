@@ -8,6 +8,7 @@ import { shouldHideRaiseConsole, tailHerdrOutput } from './herdr-tab-actions'
 import type { HerdrInvocation } from './herdr-commands'
 import { hasOpenDecisionForTask } from './task-stages-checklist-files'
 import { TaskStagesService } from './task-stages-service'
+import { herdrTaskLookup } from './task-stages-linear-create'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -244,7 +245,10 @@ describe('TaskStagesService', () => {
       join(root, 'task-stages.json'),
       JSON.stringify({
         enabled: true,
-        herdr: { workItemLinks: { 'ZHY-144': 'mayou/144', bad: 3 } }
+        herdr: {
+          workItemLinks: { 'ZHY-144': 'mayou/144', bad: 3 },
+          linearTargets: { mayou: { teamKey: 'ZHY' }, bad: {} }
+        }
       })
     )
     const service = new TaskStagesService({
@@ -255,6 +259,14 @@ describe('TaskStagesService', () => {
     const snap = await service.getSnapshot()
     service.stop()
     expect(snap.workItemLinks).toEqual({ 'ZHY-144': 'mayou/144' })
+    expect(snap.linearTargets).toEqual({ mayou: { teamKey: 'ZHY' } })
+    // Herdr is off here, so the Linear-link lookup reports disabled and no task.
+    expect(await herdrTaskLookup(() => service.current())('mayou/144')).toEqual({
+      enabled: false,
+      task: null,
+      workItemLinks: { 'ZHY-144': 'mayou/144' },
+      linearTargets: { mayou: { teamKey: 'ZHY' } }
+    })
   })
 })
 

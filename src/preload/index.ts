@@ -240,6 +240,9 @@ const api = {
       ipcRenderer.invoke('taskStages:respondHerdrPermission', terminal, decision),
     setProjectClaudeAccount: (update) =>
       ipcRenderer.invoke('taskStages:setProjectClaudeAccount', update),
+    listLinearTeams: () => ipcRenderer.invoke('taskStages:listLinearTeams'),
+    createLinearIssueForTask: (args) =>
+      ipcRenderer.invoke('taskStages:createLinearIssueForTask', args),
     onChanged: (listener) =>
       subscribeToIpc('taskStages:changed', (_event, snapshot) => listener(snapshot))
   } satisfies TaskStagesApi

@@ -4,7 +4,8 @@ import {
   DEFAULT_ROLE_SUFFIXES,
   type RoleSuffixes
 } from '../../shared/task-stages/task-stages-roles'
-import type { TaskStage } from '../../shared/task-stages/task-stages-types'
+import type { TaskStage, TaskStagesLinearTarget } from '../../shared/task-stages/task-stages-types'
+import { parseLinearTargets } from '../../shared/task-stages/task-stages-linear-targets'
 import {
   parseClaudeAccounts,
   parseProjectClaudeAccount,
@@ -33,6 +34,8 @@ export type TaskStagesHerdrConfig = {
   pins: Record<string, string>
   /** Tasks-tab work item ("ZHY-144", "repo#12", "pr#12") → Herdr task ("mayou/144" or a full key). */
   workItemLinks: Record<string, string>
+  /** Herdr space → default Linear team for "+ Linear issue"; any connected team can still be picked. */
+  linearTargets: Record<string, TaskStagesLinearTarget>
   /** Regular-expression sources matched against the screen tail; empty uses the built-ins. */
   permissionPatterns: string[]
   screenLines: number
@@ -98,6 +101,7 @@ export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
     taskWorktrees: {},
     pins: {},
     workItemLinks: {},
+    linearTargets: {},
     permissionPatterns: [],
     screenLines: DEFAULT_HC_READ_LINES
   },
@@ -174,6 +178,7 @@ function normalizeHerdr(value: unknown): TaskStagesHerdrConfig {
     taskWorktrees: strMap(raw.taskWorktrees),
     pins: strMap(raw.pins),
     workItemLinks: strMap(raw.workItemLinks),
+    linearTargets: parseLinearTargets(raw.linearTargets),
     permissionPatterns: validRegexSources(strList(raw.permissionPatterns, [])),
     screenLines: intInRange(raw.screenLines, 1, 200, d.screenLines)
   }

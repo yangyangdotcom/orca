@@ -40,7 +40,12 @@ export function TaskPageHerdrSection({
       </div>
       <div className="p-3 pb-1">
         {/* Keyed so a different matched task starts from its own most active tab. */}
-        <HerdrTaskCard key={card.key} card={card} defaultExpanded />
+        <HerdrTaskCard
+          key={card.key}
+          card={card}
+          defaultExpanded
+          linearCreate={item?.kind !== 'linear-issue'}
+        />
       </div>
     </section>
   )

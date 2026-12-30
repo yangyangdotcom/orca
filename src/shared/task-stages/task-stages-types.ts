@@ -89,7 +89,44 @@ export type TaskStagesSnapshot = {
   /** task-stages.json claudeAccounts / projectClaudeAccount, for the card's account picker. */
   claudeAccounts?: Record<string, { label: string; configDir: string }>
   projectClaudeAccount?: Record<string, string>
+  /** herdr.linearTargets: Herdr space → default Linear team for "+ Linear issue". */
+  linearTargets?: Record<string, TaskStagesLinearTarget>
 }
+
+/** herdr.linearTargets entry: the team a space's new Linear issues default to. */
+export type TaskStagesLinearTarget = { workspaceId?: string; teamKey: string }
+
+/** A Linear team from any connected workspace, for the card's team picker. */
+export type TaskStagesLinearTeam = {
+  workspaceId: string
+  workspaceName: string
+  teamId: string
+  teamKey: string
+  teamName: string
+}
+
+/** Create one ordinary Linear issue and link it to a Herdr task in herdr.workItemLinks. */
+export type CreateLinearIssueForTaskArgs = {
+  /** Herdr card key, written verbatim as the workItemLinks value. */
+  taskKey: string
+  space: string
+  title: string
+  description?: string
+  workspaceId: string
+  teamId: string
+}
+
+export type CreateLinearIssueForTaskResult =
+  | { ok: true; identifier: string; url: string; title: string }
+  | {
+      ok: false
+      error: string
+      /** already-linked: nothing was created; link-failed: the issue exists but is not linked. */
+      code?: 'invalid' | 'disabled' | 'already-linked' | 'busy' | 'linear-failed' | 'link-failed'
+      /** The issue that exists (already linked, or created but not linked); never create another. */
+      identifier?: string
+      url?: string
+    }
 
 /** A Claude account picker change: set (or with account null, remove) `key`, after dropping `clear`. */
 export type ProjectClaudeAccountUpdate = { key: string; account: string | null; clear?: string[] }

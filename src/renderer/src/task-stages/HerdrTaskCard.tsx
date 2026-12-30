@@ -5,6 +5,7 @@ import type { TaskStageCardModel } from './task-stage-card-model'
 import { HerdrPermissionButtons, HerdrReplyBox } from './HerdrTabInputControls'
 import { HerdrRepoPrLine } from './HerdrRepoPrLine'
 import { HerdrClaudeAccountPicker, HerdrClaudeAccountPill } from './HerdrClaudeAccountPicker'
+import { HerdrLinearIssueCreate } from './HerdrLinearIssueCreate'
 import { TaskStageFlagBadge } from './TaskStageFlagBadge'
 import { TaskStageStepStrip } from './TaskStageStepStrip'
 
@@ -34,11 +35,14 @@ function initialTab(tabs: HerdrTabSummary[]): string | null {
 /** Board card for a Herdr task with no Orca worktree: click to expand live tabs and output. */
 export function HerdrTaskCard({
   card,
-  defaultExpanded = false
+  defaultExpanded = false,
+  linearCreate = true
 }: {
   card: TaskStageCardModel
   /** Open on mount and read the most active tab (Tasks-tab detail pane); the board starts closed. */
   defaultExpanded?: boolean
+  /** Offer "+ Linear issue"; off when the card is shown for a Linear issue it already matches. */
+  linearCreate?: boolean
 }): React.JSX.Element {
   const t = useTranslate()
   const panelId = useId()
@@ -193,6 +197,7 @@ export function HerdrTaskCard({
             </div>
           ) : null}
           <HerdrClaudeAccountPicker card={card} />
+          {linearCreate ? <HerdrLinearIssueCreate card={card} /> : null}
           <ul className="space-y-0.5">
             {tabs.map((tab) => (
               <li

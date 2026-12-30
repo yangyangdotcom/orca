@@ -70,7 +70,22 @@ function stubHerdrApi(): void {
     focusHerdrTab: async () => ({ ok: true }),
     sendHerdrInput: async () => ({ ok: true }),
     respondHerdrPermission: async () => ({ ok: true }),
-    setProjectClaudeAccount: async () => ({ ok: true })
+    setProjectClaudeAccount: async () => ({ ok: true }),
+    listLinearTeams: async () => [
+      {
+        workspaceId: 'ws-1',
+        workspaceName: 'Example',
+        teamId: 'team-xy',
+        teamKey: 'XY',
+        teamName: 'Xiaoyao'
+      }
+    ],
+    createLinearIssueForTask: async () => ({
+      ok: true,
+      identifier: 'XY-93',
+      url: 'https://linear.app/example/issue/XY-93',
+      title: '[xiaoyao] stats-sx-gap'
+    })
   })
 }
 

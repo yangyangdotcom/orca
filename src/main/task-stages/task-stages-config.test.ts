@@ -72,6 +72,26 @@ describe('normalizeTaskStagesConfig', () => {
     const c = normalizeTaskStagesConfig({ enabled: true, approvalPhrases: ['ok to push', '(['] })
     expect(c.approvalPhrases).toEqual(['ok to push'])
   })
+  it('reads herdr.linearTargets defensively', () => {
+    expect(normalizeTaskStagesConfig({ herdr: {} }).herdr.linearTargets).toEqual({})
+    expect(
+      normalizeTaskStagesConfig({ herdr: { linearTargets: [1] } }).herdr.linearTargets
+    ).toEqual({})
+    const c = normalizeTaskStagesConfig({
+      herdr: {
+        linearTargets: {
+          mayou: { teamKey: 'ZHY' },
+          ditlo: { teamKey: 'DIT', workspaceId: 'ws-1' },
+          bad: { teamKey: 5 },
+          worse: 'WHI'
+        }
+      }
+    })
+    expect(c.herdr.linearTargets).toEqual({
+      mayou: { teamKey: 'ZHY' },
+      ditlo: { teamKey: 'DIT', workspaceId: 'ws-1' }
+    })
+  })
   it('keeps string workItemLinks and drops the rest', () => {
     const c = normalizeTaskStagesConfig({
       enabled: true,

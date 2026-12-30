@@ -187,6 +187,12 @@ export class TaskStagesService {
     this.publish({ ...this.snapshot, overrides: next })
   }
 
+  /** Freshly reloaded config plus the latest snapshot, for user actions such as "+ Linear issue". */
+  async current(): Promise<{ config: TaskStagesConfig; snapshot: TaskStagesSnapshot }> {
+    await this.reloadConfigIfChanged()
+    return { config: this.config, snapshot: this.snapshot }
+  }
+
   /** task-stages.json was rewritten by Borca (Claude account picker): reload it and republish. */
   async configChanged(): Promise<void> {
     this.configMtimeMs = -1
@@ -345,6 +351,7 @@ export class TaskStagesService {
       approvalPhrases: this.config.approvalPhrases,
       roles: this.config.roles,
       workItemLinks: this.config.herdr.workItemLinks,
+      linearTargets: this.config.herdr.linearTargets,
       claudeAccounts: this.config.claudeAccounts,
       projectClaudeAccount: this.config.projectClaudeAccount
     })
