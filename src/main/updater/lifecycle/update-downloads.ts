@@ -174,7 +174,7 @@ export class UpdateDownloads {
     if (!version || teamRules.hold(version)) {
       return
     }
-    // Borca on macOS is unsigned, so Squirrel.Mac cannot install: leave the offer as is and open the release page.
+    // Unsigned/adhoc Borca on macOS: Squirrel.Mac cannot install, so leave the offer as is and open the release page.
     if (isBorcaManualInstall()) {
       openBorcaReleasePage()
       return
