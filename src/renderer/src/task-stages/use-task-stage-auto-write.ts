@@ -25,7 +25,12 @@ import {
 import { readOrcaSessions, readPrMerged } from './use-task-stage-cards'
 import { herdrPrsByTaskKey, withTaskPr } from './task-stage-pr-links'
 import { useHerdrLaneCards } from './use-herdr-lane-cards'
-import { boardHideAfterHours, boardHideReason, sameHiddenCards } from './board-hide-finished-model'
+import {
+  boardHideAfterHours,
+  boardHideReason,
+  herdrCardPinned,
+  sameHiddenCards
+} from './board-hide-finished-model'
 import { useShowHiddenCardsPreference } from './use-board-hide-finished'
 
 const TICK_MS = 5_000
@@ -208,10 +213,10 @@ function createTaskStageWriter() {
         approvalPatterns
       })
       herdrStages.set(task.key, model.stage)
-      // Herdr-only cards have no isPinned; a manual stage override pins them instead.
+      // Herdr-only cards have no isPinned; a manual override (other than Done) pins them instead.
       const hideInput = {
         inDone: model.stage === 'done',
-        pinned: model.override !== null,
+        pinned: herdrCardPinned(model.override),
         flag: model.flag,
         sessions: task.sessions
       }

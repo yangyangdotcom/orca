@@ -2,6 +2,7 @@ import {
   DEFAULT_HIDE_FINISHED_AFTER_HOURS,
   type SessionState,
   type TaskFlag,
+  type TaskStage,
   type TaskStageSession
 } from '../../../shared/task-stages/task-stages-types'
 
@@ -20,7 +21,7 @@ export type BoardHideReason = 'done' | 'idle'
 
 export type BoardHideCardInput = {
   inDone: boolean
-  /** Worktree isPinned, or a manual stage override on a Herdr-only card. */
+  /** Worktree isPinned, or a manual stage override (other than Done) on a Herdr-only card. */
   pinned: boolean
   flag: TaskFlag
   sessions: readonly Pick<TaskStageSession, 'state' | 'lastActivityAt'>[]
@@ -31,6 +32,14 @@ export type BoardHideOptions = { now: number; hideFinishedAfterHours: number }
 const HOUR_MS = 60 * 60 * 1000
 /** "unknown" counts as possibly active, so it blocks the idle rule. */
 const FINISHED_STATES: ReadonlySet<SessionState> = new Set(['idle', 'done', 'exited'])
+
+/**
+ * Herdr-only cards have no isPinned; a manual stage override pins them, except an override to
+ * Done, which is the user saying the card is finished and so lets the Done rule hide it.
+ */
+export function herdrCardPinned(override: TaskStage | null): boolean {
+  return override !== null && override !== 'done'
+}
 
 export function boardHideAfterHours(value: number | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0

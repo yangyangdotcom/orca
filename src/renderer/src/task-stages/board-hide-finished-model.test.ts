@@ -5,6 +5,7 @@ import {
   boardHideReason,
   filterBoardVisibleIds,
   hiddenCardCount,
+  herdrCardPinned,
   latestActivityAt,
   NO_HIDDEN_CARDS,
   readShowHidden,
@@ -99,6 +100,44 @@ describe('boardHideReason', () => {
       boardHideReason(card({ flag: offline, sessions: [session('idle', 100)] }), OPTS)
     ).toBeNull()
     expect(boardHideReason(card({ flag: offline, inDone: true }), OPTS)).toBe('done')
+  })
+})
+
+describe('Herdr-only card override pinning', () => {
+  const old = [session('idle', 100)]
+  const herdrCard = (override: Parameters<typeof herdrCardPinned>[0], stage: string) =>
+    card({ inDone: stage === 'done', pinned: herdrCardPinned(override), sessions: old })
+
+  it('an override to Done is not pinned, so the Done rule hides the card', () => {
+    expect(herdrCardPinned('done')).toBe(false)
+    expect(boardHideReason(herdrCard('done', 'done'), OPTS)).toBe('done')
+  })
+
+  it('an override to any other stage stays pinned and is never hidden', () => {
+    for (const stage of ['plan', 'build', 'review', 'needs-you'] as const) {
+      expect(herdrCardPinned(stage)).toBe(true)
+      expect(boardHideReason(herdrCard(stage, stage), OPTS)).toBeNull()
+    }
+    expect(herdrCardPinned(null)).toBe(false)
+  })
+
+  it('a Done override still never hides a working, permission or stalled card', () => {
+    const pinned = herdrCardPinned('done')
+    expect(
+      boardHideReason(card({ inDone: true, pinned, sessions: [session('working', 100)] }), OPTS)
+    ).toBeNull()
+    expect(
+      boardHideReason(
+        card({ inDone: true, pinned, flag: { kind: 'permission' }, sessions: old }),
+        OPTS
+      )
+    ).toBeNull()
+    expect(
+      boardHideReason(
+        card({ inDone: true, pinned, flag: { kind: 'stalled', minutes: 30 }, sessions: old }),
+        OPTS
+      )
+    ).toBeNull()
   })
 })
 
