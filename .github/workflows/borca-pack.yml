@@ -1,9 +1,11 @@
 name: Borca Pack
 
-# Packages unsigned Borca installers for Windows and macOS. Never runs on branch pushes or upstream syncs.
-# Nothing is signed or notarized. By default installers are only uploaded as run artifacts.
+# Packages the unsigned Borca Windows installer. Never runs on branch pushes or upstream syncs.
+# Nothing is signed. By default the installer is only uploaded as a run artifact.
 # A GitHub Release (what the in-app updater reads) is published only for a `borca-v<version>` tag push
 # or a manual run with publish_release=true; see docs/borca-releases.md.
+# CI builds and publishes no Mac assets: the signed macOS build is made locally with
+# `pnpm build:mac:signed` and uploaded with scripts/borca-publish-mac.sh.
 
 on:
   workflow_dispatch:
@@ -111,81 +113,12 @@ jobs:
             dist/latest.yml
           if-no-files-found: error
 
-  build-macos:
-    runs-on: macos-15
-    timeout-minutes: 120
-    env:
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      NODE_OPTIONS: --max-old-space-size=4096
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
-      - name: Setup pnpm
-        uses: pnpm/setup@v2
-        with:
-          install: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: package.json
-          package-manager-cache: false
-
-      - name: Install Rust toolchain
-        working-directory: native
-        run: |
-          rustup toolchain install
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | cut -d' ' -f1)" >> "$GITHUB_ENV"
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Install mobile dependencies
-        uses: ./.github/actions/install-mobile-dependencies
-
-      # build:mac runs build-mac-local.mjs: unsigned, not notarized, never publishes. Without
-      # ORCA_LOCAL_BUILD_VERSION it stamps '<version>-local.<timestamp>.<commit>', which sorts above
-      # '<version>-borca.N' and would never see Borca updates; use the plain package version instead.
-      # (ORCA_MAC_RELEASE=1 would also force signing and notarization, so it must stay unset.)
-      - name: Build macOS installer
-        run: |
-          ORCA_LOCAL_BUILD_VERSION="$(node -p "require('./package.json').version")"
-          export ORCA_LOCAL_BUILD_VERSION
-          pnpm build:mac
-
-      - name: Verify installer exists
-        run: |
-          shopt -s nullglob
-          files=(dist/*.dmg)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "::error::No dist/*.dmg installer was produced."
-            ls -la dist || true
-            exit 1
-          fi
-          printf 'Found: %s\n' "${files[@]}"
-
-      - name: Upload macOS installer
-        uses: actions/upload-artifact@v7
-        with:
-          name: borca-macos-installer
-          path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/latest-mac.yml
-          if-no-files-found: error
-
-  # Only this job can write to the repository; the build jobs above stay read-only.
-  # Runs even when the macOS leg was skipped, cancelled or failed: Windows alone is a valid release.
+  # Only this job can write to the repository; the build job above stays read-only.
   publish-release:
-    needs: [build-windows, build-macos]
+    needs: [build-windows]
     if: >-
-      always() && needs.build-windows.result == 'success' &&
-      (startsWith(github.ref, 'refs/tags/borca-v') ||
-      (github.event_name == 'workflow_dispatch' && inputs.publish_release))
+      startsWith(github.ref, 'refs/tags/borca-v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish_release)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -197,12 +130,11 @@ jobs:
       REF_TYPE: ${{ github.ref_type }}
     steps:
       # No checkout: the version comes from the built manifest, and gh targets the repo explicitly.
-      - name: Download installers and manifests
+      - name: Download Windows installer and manifest
         uses: actions/download-artifact@v8
         with:
-          pattern: borca-*-installer
+          name: borca-windows-installer
           path: release-assets
-          merge-multiple: true
 
       - name: Create or update the GitHub Release
         shell: bash
@@ -222,16 +154,14 @@ jobs:
             exit 1
           fi
           # The updater reads the latest non-draft, non-prerelease release; never mark it as a prerelease.
+          # Windows assets only: the signed Mac assets are uploaded separately by scripts/borca-publish-mac.sh.
           shopt -s nullglob
           assets=()
-          for asset in *.exe *.blockmap latest.yml *.dmg *.zip latest-mac.yml; do
+          for asset in *.exe *.blockmap latest.yml; do
             if [[ -f "$asset" ]]; then
               assets+=("$asset")
             fi
           done
-          if [ ! -f latest-mac.yml ]; then
-            echo "::warning::No macOS build in this release (latest-mac.yml missing); macOS users will not see this version."
-          fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
           else
@@ -240,7 +170,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "Borca $version" \
-              --notes "Unsigned Borca build $version. Windows updates in-app; on macOS download the .dmg manually." \
+              --notes "Borca build $version. Windows updates in-app. Mac updates in-app once the signed .dmg has been installed once." \
               --draft
           fi
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
