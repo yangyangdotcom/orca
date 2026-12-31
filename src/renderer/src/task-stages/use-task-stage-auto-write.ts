@@ -25,6 +25,8 @@ import {
 import { readOrcaSessions, readPrMerged } from './use-task-stage-cards'
 import { herdrPrsByTaskKey, withTaskPr } from './task-stage-pr-links'
 import { useHerdrLaneCards } from './use-herdr-lane-cards'
+import { boardHideAfterHours, boardHideReason, sameHiddenCards } from './board-hide-finished-model'
+import { useShowHiddenCardsPreference } from './use-board-hide-finished'
 
 const TICK_MS = 5_000
 
@@ -129,6 +131,14 @@ function createTaskStageWriter() {
 
     const store = useTaskStagesStore.getState()
     const cards: Record<string, TaskStageCardModel> = {}
+    const hideOptions = {
+      now,
+      hideFinishedAfterHours: boardHideAfterHours(snapshot.board?.hideFinishedAfterHours)
+    }
+    const hidden: { worktreeIds: string[]; herdrKeys: string[] } = {
+      worktreeIds: [],
+      herdrKeys: []
+    }
     for (const worktree of worktrees) {
       if (worktree.isArchived) {
         continue
@@ -156,6 +166,15 @@ function createTaskStageWriter() {
         stallMinutes: snapshot.stallMinutes,
         approvalPatterns
       })
+      const hideInput = {
+        inDone: current === 'done',
+        pinned: worktree.isPinned,
+        flag: model.flag,
+        sessions: task.sessions
+      }
+      if (boardHideReason(hideInput, hideOptions)) {
+        hidden.worktreeIds.push(worktree.id)
+      }
       cards[worktree.id] = sameModel(store.cardsByWorktreeId[worktree.id], model)
         ? store.cardsByWorktreeId[worktree.id]!
         : model
@@ -189,6 +208,16 @@ function createTaskStageWriter() {
         approvalPatterns
       })
       herdrStages.set(task.key, model.stage)
+      // Herdr-only cards have no isPinned; a manual stage override pins them instead.
+      const hideInput = {
+        inDone: model.stage === 'done',
+        pinned: model.override !== null,
+        flag: model.flag,
+        sessions: task.sessions
+      }
+      if (model.statusId && boardHideReason(hideInput, hideOptions)) {
+        hidden.herdrKeys.push(model.key)
+      }
       const previous = store.herdrOnlyCards.find((c) => c.key === model.key)
       return sameModel(previous, model) ? previous! : model
     })
@@ -199,11 +228,13 @@ function createTaskStageWriter() {
       Object.keys(cards).length !== Object.keys(store.cardsByWorktreeId).length ||
       Object.entries(cards).some(([id, card]) => store.cardsByWorktreeId[id] !== card)
     const resolvedChanged = JSON.stringify(store.resolved) !== JSON.stringify(resolved)
-    if (herdrChanged || cardsChanged || resolvedChanged) {
+    const hiddenChanged = !sameHiddenCards(store.hiddenCards, hidden)
+    if (herdrChanged || cardsChanged || resolvedChanged || hiddenChanged) {
       useTaskStagesStore.setState({
         ...(cardsChanged ? { cardsByWorktreeId: cards } : {}),
         ...(herdrChanged ? { herdrOnlyCards: herdrCards } : {}),
-        ...(resolvedChanged ? { resolved } : {})
+        ...(resolvedChanged ? { resolved } : {}),
+        ...(hiddenChanged ? { hiddenCards: hidden } : {})
       })
     }
   }
@@ -221,6 +252,7 @@ export function useTaskStageAutoWrite(): void {
   }, [worktrees])
 
   useEffect(() => followTaskStages(), [])
+  useShowHiddenCardsPreference()
   useHerdrLaneCards(enabled)
 
   const refsKey = useMemo(() => {

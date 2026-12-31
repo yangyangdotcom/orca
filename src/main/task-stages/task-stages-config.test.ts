@@ -46,6 +46,21 @@ describe('normalizeTaskStagesConfig', () => {
     })
     expect(c.projectClaudeAccount).toEqual({ 'C:/DL/mayou': 'zhy' })
   })
+  it('reads board.hideFinishedAfterHours: default 24, 0 allowed, invalid falls back', () => {
+    const hours = (board: unknown) =>
+      normalizeTaskStagesConfig({ enabled: true, board }).board.hideFinishedAfterHours
+    expect(normalizeTaskStagesConfig({ enabled: true }).board).toEqual({
+      hideFinishedAfterHours: 24
+    })
+    expect(hours({ hideFinishedAfterHours: 0 })).toBe(0)
+    expect(hours({ hideFinishedAfterHours: 6 })).toBe(6)
+    expect(hours({ hideFinishedAfterHours: 0.5 })).toBe(0.5)
+    expect(hours({ hideFinishedAfterHours: -1 })).toBe(24)
+    expect(hours({ hideFinishedAfterHours: '12' })).toBe(24)
+    expect(hours({ hideFinishedAfterHours: Number.NaN })).toBe(24)
+    expect(hours({ hideFinishedAfterHours: 1e9 })).toBe(24)
+    expect(hours('nope')).toBe(24)
+  })
   it('disables on garbage', () => {
     expect(normalizeTaskStagesConfig('nope').enabled).toBe(false)
     expect(normalizeTaskStagesConfig({ enabled: 'yes' }).enabled).toBe(false)

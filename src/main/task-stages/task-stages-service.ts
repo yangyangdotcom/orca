@@ -353,7 +353,8 @@ export class TaskStagesService {
       workItemLinks: this.config.herdr.workItemLinks,
       linearTargets: this.config.herdr.linearTargets,
       claudeAccounts: this.config.claudeAccounts,
-      projectClaudeAccount: this.config.projectClaudeAccount
+      projectClaudeAccount: this.config.projectClaudeAccount,
+      board: this.config.board
     })
   }
 

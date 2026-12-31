@@ -3,10 +3,17 @@ import { createRoot, type Root } from 'react-dom/client'
 import { HerdrTaskCardList } from './HerdrTaskCard'
 import type { TaskStageCardModel } from './task-stage-card-model'
 import { useTaskStagesStore } from './task-stages-store'
+import { visibleHerdrCards } from './board-hide-finished-model'
 
 const LANE_SELECTOR = 'section[data-workspace-status]'
 const LANE_SCROLL_SELECTOR = '[data-workspace-board-lane-scroll]'
 const RECHECK_MS = 1_000
+
+/** Cards to mount, after the "hide finished and idle" filter unless the board shows all. */
+function laneCards(): readonly TaskStageCardModel[] {
+  const state = useTaskStagesStore.getState()
+  return visibleHerdrCards(state.herdrOnlyCards, state.hiddenCards, state.showHiddenCards)
+}
 
 type LaneMount = { container: HTMLElement; root: Root; scroll: HTMLElement }
 
@@ -31,7 +38,7 @@ export function useHerdrLaneCards(enabled: boolean): void {
     const mounts = new Map<string, LaneMount>()
 
     const sync = (): void => {
-      const cards = useTaskStagesStore.getState().herdrOnlyCards
+      const cards = laneCards()
       const byStatus = new Map<string, TaskStageCardModel[]>()
       for (const card of cards) {
         if (card.statusId) {
@@ -79,16 +86,18 @@ export function useHerdrLaneCards(enabled: boolean): void {
 
     sync()
     const unsubscribe = useTaskStagesStore.subscribe((state, previous) => {
-      if (state.herdrOnlyCards !== previous.herdrOnlyCards) {
+      if (
+        state.herdrOnlyCards !== previous.herdrOnlyCards ||
+        state.hiddenCards !== previous.hiddenCards ||
+        state.showHiddenCards !== previous.showHiddenCards
+      ) {
         sync()
       }
     })
     // Lanes remount when the board reopens or columns change; reattach without watching the DOM.
     const timer = window.setInterval(() => {
       const stale = [...mounts.values()].some((m) => !m.container.isConnected)
-      const pending = useTaskStagesStore
-        .getState()
-        .herdrOnlyCards.some((card) => card.statusId && !mounts.has(card.statusId))
+      const pending = laneCards().some((card) => card.statusId && !mounts.has(card.statusId))
       if (stale || pending) {
         sync()
       }

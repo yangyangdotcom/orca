@@ -7,6 +7,7 @@ import SidebarFilter from '../../worktree-list/controls/SidebarFilter'
 import WorkspaceKanbanSearchField from '../search/WorkspaceKanbanSearchField'
 import WorkspaceKanbanSettingsMenu from './WorkspaceKanbanSettingsMenu'
 import { useTranslate } from '@/i18n/use-translate'
+import TaskStageBoardHiddenToggle from '@/task-stages/TaskStageBoardHiddenToggle'
 
 type WorkspaceKanbanDrawerHeaderProps = {
   selectedCount: number
@@ -86,6 +87,7 @@ export default function WorkspaceKanbanDrawerHeader({
             onClear={onClearQuery}
             onClose={onClose}
           />
+          <TaskStageBoardHiddenToggle />
         </div>
         <SheetDescription className="sr-only">
           {t(

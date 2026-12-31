@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { TaskStage, TaskStagesSnapshot } from '../../../shared/task-stages/task-stages-types'
 import type { ResolvedStageIds, TaskStageCardModel } from './task-stage-card-model'
+import { NO_HIDDEN_CARDS, type BoardHiddenCards } from './board-hide-finished-model'
 
 type TaskStagesState = {
   snapshot: TaskStagesSnapshot | null
@@ -9,6 +10,12 @@ type TaskStagesState = {
   herdrOnlyCards: TaskStageCardModel[]
   /** Optimistic overrides until main publishes the next snapshot; null means cleared. */
   localOverrides: Record<string, TaskStage | null>
+  /** Cards the "hide finished and idle" filter would hide (board-hide-finished-model.ts). */
+  hiddenCards: BoardHiddenCards
+  /** Of hiddenCards.worktreeIds, how many the board would otherwise show (after upstream filters). */
+  hiddenWorktreeCount: number
+  /** The header's show-all toggle, persisted per Orca profile. */
+  showHiddenCards: boolean
 }
 
 export const useTaskStagesStore = create<TaskStagesState>(() => ({
@@ -16,7 +23,10 @@ export const useTaskStagesStore = create<TaskStagesState>(() => ({
   resolved: null,
   cardsByWorktreeId: {},
   herdrOnlyCards: [],
-  localOverrides: {}
+  localOverrides: {},
+  hiddenCards: NO_HIDDEN_CARDS,
+  hiddenWorktreeCount: 0,
+  showHiddenCards: false
 }))
 
 let followers = 0
@@ -60,7 +70,9 @@ export function followTaskStages(): () => void {
         snapshot: null,
         resolved: null,
         cardsByWorktreeId: {},
-        herdrOnlyCards: []
+        herdrOnlyCards: [],
+        hiddenCards: NO_HIDDEN_CARDS,
+        hiddenWorktreeCount: 0
       })
     }
   }

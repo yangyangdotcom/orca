@@ -91,7 +91,17 @@ export type TaskStagesSnapshot = {
   projectClaudeAccount?: Record<string, string>
   /** herdr.linearTargets: Herdr space → default Linear team for "+ Linear issue". */
   linearTargets?: Record<string, TaskStagesLinearTarget>
+  /** task-stages.json "board": display-only Workspace board options (board-hide-finished-model.ts). */
+  board?: TaskStagesBoardOptions
 }
+
+/**
+ * task-stages.json "board". hideFinishedAfterHours: hide a card whose terminals are all idle/done/
+ * exited once its newest activity is this many hours old; 0 turns only that idle rule off (Done
+ * cards still hide by default). Display-only: hidden cards are never closed or restaged.
+ */
+export type TaskStagesBoardOptions = { hideFinishedAfterHours: number }
+export const DEFAULT_HIDE_FINISHED_AFTER_HOURS = 24
 
 /** herdr.linearTargets entry: the team a space's new Linear issues default to. */
 export type TaskStagesLinearTarget = { workspaceId?: string; teamKey: string }

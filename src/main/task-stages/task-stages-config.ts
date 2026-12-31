@@ -4,7 +4,12 @@ import {
   DEFAULT_ROLE_SUFFIXES,
   type RoleSuffixes
 } from '../../shared/task-stages/task-stages-roles'
-import type { TaskStage, TaskStagesLinearTarget } from '../../shared/task-stages/task-stages-types'
+import {
+  DEFAULT_HIDE_FINISHED_AFTER_HOURS,
+  type TaskStage,
+  type TaskStagesBoardOptions,
+  type TaskStagesLinearTarget
+} from '../../shared/task-stages/task-stages-types'
 import { parseLinearTargets } from '../../shared/task-stages/task-stages-linear-targets'
 import {
   parseClaudeAccounts,
@@ -67,6 +72,8 @@ export type TaskStagesConfig = {
   claudeAccounts: Record<string, TaskStagesClaudeAccount>
   /** Repo/worktree path, Herdr space or project name → claudeAccounts key; unset = Default. */
   projectClaudeAccount: Record<string, string>
+  /** Display-only Workspace board options, e.g. { hideFinishedAfterHours: 24 }. */
+  board: TaskStagesBoardOptions
 }
 
 export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
@@ -107,7 +114,8 @@ export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
   },
   git: { enabled: true, repoPaths: {} },
   claudeAccounts: {},
-  projectClaudeAccount: {}
+  projectClaudeAccount: {},
+  board: { hideFinishedAfterHours: DEFAULT_HIDE_FINISHED_AFTER_HOURS }
 }
 
 type Raw = Record<string, unknown>
@@ -194,6 +202,24 @@ function normalizeGit(value: unknown): TaskStagesGitConfig {
   }
 }
 
+/** A year; anything longer is almost certainly a typo for "never", which is 0. */
+const MAX_HIDE_FINISHED_AFTER_HOURS = 24 * 365
+
+function normalizeBoard(value: unknown): TaskStagesBoardOptions {
+  const raw = asRecord(value) ?? {}
+  const hours = raw.hideFinishedAfterHours
+  // Fractions are fine (0.5 = 30 minutes); negatives, strings and NaN fall back to the default.
+  return {
+    hideFinishedAfterHours:
+      typeof hours === 'number' &&
+      Number.isFinite(hours) &&
+      hours >= 0 &&
+      hours <= MAX_HIDE_FINISHED_AFTER_HOURS
+        ? hours
+        : DEFAULT_HIDE_FINISHED_AFTER_HOURS
+  }
+}
+
 export function normalizeTaskStagesConfig(rawValue: unknown): TaskStagesConfig {
   const raw = asRecord(rawValue)
   if (!raw) {
@@ -223,7 +249,8 @@ export function normalizeTaskStagesConfig(rawValue: unknown): TaskStagesConfig {
     herdr: normalizeHerdr(raw.herdr),
     git: normalizeGit(raw.git),
     claudeAccounts: parseClaudeAccounts(raw.claudeAccounts),
-    projectClaudeAccount: parseProjectClaudeAccount(raw.projectClaudeAccount)
+    projectClaudeAccount: parseProjectClaudeAccount(raw.projectClaudeAccount),
+    board: normalizeBoard(raw.board)
   }
 }
 

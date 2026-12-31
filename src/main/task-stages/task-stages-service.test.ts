@@ -268,6 +268,23 @@ describe('TaskStagesService', () => {
       linearTargets: { mayou: { teamKey: 'ZHY' } }
     })
   })
+
+  it('publishes board.hideFinishedAfterHours for the board filter', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'task-stages-svc-'))
+    roots.push(root)
+    await writeFile(
+      join(root, 'task-stages.json'),
+      JSON.stringify({ enabled: true, board: { hideFinishedAfterHours: 6 } })
+    )
+    const service = new TaskStagesService({
+      profileDir: root,
+      broadcast: () => {},
+      writeFile: () => {}
+    })
+    const snap = await service.getSnapshot()
+    service.stop()
+    expect(snap.board).toEqual({ hideFinishedAfterHours: 6 })
+  })
 })
 
 describe('hasOpenDecisionForTask', () => {

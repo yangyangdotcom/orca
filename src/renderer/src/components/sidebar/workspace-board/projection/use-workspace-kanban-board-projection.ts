@@ -19,6 +19,7 @@ import type { WorkspaceStatusDefinition, Worktree } from '../../../../../../shar
 import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import type { WorktreeDragGroup } from '../../worktree-list/drag/worktree-manual-order'
 import type { useRepoMap } from '@/store/repos/use-repository-catalog'
+import { useTaskStageBoardVisibleIds } from '@/task-stages/use-board-hide-finished'
 
 export function useWorkspaceKanbanBoardProjection(args: {
   activeWorktreeId: string | null
@@ -29,9 +30,10 @@ export function useWorkspaceKanbanBoardProjection(args: {
   sortBy: ReturnType<typeof useAppStore.getState>['sortBy']
   workspaceStatuses: readonly WorkspaceStatusDefinition[]
 }) {
-  const visibleWorktreeIds = useVisibleWorkspaceKanbanWorktreeIds({
-    repoMap: args.repoMap
-  })
+  const visibleWorktreeIds = useTaskStageBoardVisibleIds(
+    useVisibleWorkspaceKanbanWorktreeIds({ repoMap: args.repoMap }),
+    args
+  )
   // Why worktree stamps only, outside Manual: the board shows no folders and Manual reads no activity.
   const worktreeActivityStamps = useAppStoreKey(
     'worktreeActivityStamps',
