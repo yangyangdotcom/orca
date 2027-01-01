@@ -96,9 +96,17 @@ pre.out { margin: 6px 0 0; max-height: 45vh; overflow: auto; white-space: pre-wr
   background: var(--warn); color: var(--bg); font-size: 11px; font-weight: 700; text-align: center; }
 .lane { margin: 8px 0; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow: hidden; }
 .lane-needs-you { border-color: var(--warn); }
-.lane-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; width: 100%; text-align: left;
+.lane-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; text-align: left;
   font: inherit; color: inherit; background: var(--card); border: 0; padding: 9px 12px; }
 .lane-name { font-weight: 700; }
+.avatar { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; margin-right: 2px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 1;
+  background: var(--muted); color: var(--bg); box-shadow: 0 0 0 1px rgba(255, 255, 255, .22); }
+.avatar.long { font-size: 9px; }
+.avatar-mark { position: absolute; right: -3px; bottom: -3px; display: flex; align-items: center; justify-content: center;
+  width: 12px; height: 12px; border-radius: 50%; background: var(--fg); color: var(--bg); box-shadow: 0 0 0 1.5px var(--card); }
+.avatar-mark svg { display: block; }
+@media (prefers-color-scheme: light) { .avatar { box-shadow: 0 0 0 1px rgba(15, 23, 42, .12); } }
 .lane-state { font-size: 12px; font-weight: 600; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
 .lane-needs-you .lane-state { color: var(--warn); border-color: var(--warn); }
 .lane-working .lane-state { color: var(--work); border-color: var(--work); }

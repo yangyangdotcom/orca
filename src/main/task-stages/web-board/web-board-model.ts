@@ -4,6 +4,7 @@ import {
   herdrCardPinned,
   type BoardHideReason
 } from '../../../shared/task-stages/task-stages-board-hide'
+import type { BotAvatarLook } from '../../../shared/task-stages/task-stages-bot-avatar'
 import {
   botCardSignal,
   buildBotBoard,
@@ -77,6 +78,8 @@ export type WebBotLaneCards = { current: string[]; others: string[]; hiddenCount
 export type WebBotLane = {
   id: string
   name: string
+  /** Lane avatar from the shared model; validated initials and #rrggbb colours only. */
+  avatar: BotAvatarLook
   state: BotLaneState
   since: number | null
   needsYou: number
@@ -244,6 +247,7 @@ function webLane(hiding: BotLane<WebBoardCard>, showing: BotLane<WebBoardCard>):
   return {
     id: hiding.id,
     name: hiding.name,
+    avatar: hiding.avatar,
     state: hiding.state,
     since: hiding.since,
     needsYou: hiding.needsYouCount,

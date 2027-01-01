@@ -1,5 +1,6 @@
 import { request } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BOT_MARK_PATH } from '../../../shared/task-stages/task-stages-bot-avatar'
 import type { HerdrTabReadResult } from '../../../shared/task-stages/task-stages-types'
 import type { WebBoardView } from './web-board-model'
 import { sseBoardMessage, WebBoardServer, WEB_BOARD_COOKIE } from './web-board-server'
@@ -139,6 +140,10 @@ describe('WebBoardServer assets', () => {
     expect(js.headers['content-type']).toMatch(/javascript/)
     expect(js.body).toContain("new EventSource('/events')")
     expect(js.body).not.toMatch(/innerHTML/)
+    // The bot avatar mark is passed in from the shared module; colours go through CSSOM only.
+    expect(() => new Function(js.body)).not.toThrow()
+    expect(js.body).toContain(JSON.stringify(BOT_MARK_PATH))
+    expect(js.body).not.toMatch(/setAttribute\('style'|cssText/)
     const manifest = JSON.parse((await s.get('/manifest.webmanifest', cookie)).body)
     expect(manifest).toMatchObject({ name: 'Borca Board', display: 'standalone', scope: '/' })
     expect(manifest.start_url).toBe(`/?token=${TOKEN}`)

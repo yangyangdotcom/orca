@@ -1,3 +1,4 @@
+import { UNASSIGNED_BOT_AVATAR, botAvatarLooks, type BotAvatarLook } from './task-stages-bot-avatar'
 import { botForHerdrSpace, type BotProject, type TaskStagesBots } from './task-stages-bots'
 import { parseTaskGroupKey } from './task-stages-roles'
 import type { SessionState, TaskFlag, TaskStage } from './task-stages-types'
@@ -38,6 +39,8 @@ export type BotLane<T> = {
   name: string
   /** Project id; null for the Unassigned lane. */
   project: string | null
+  /** Initials and colour of the lane's avatar (Unassigned: a neutral "?"). */
+  avatar: BotAvatarLook
   state: BotLaneState
   /** Time-in-state start of the current task's primary tab. */
   since: number | null
@@ -124,7 +127,7 @@ function compareCards<T extends BotBoardCardInput>(
 }
 
 function buildLane<T extends BotBoardCardInput>(
-  base: { id: string; name: string; project: string | null },
+  base: { id: string; name: string; project: string | null; avatar: BotAvatarLook },
   cards: readonly T[],
   signals: Map<string, BotCardSignal>,
   showHidden: boolean
@@ -181,12 +184,13 @@ export function buildBotBoard<T extends BotBoardCardInput>(
       unassigned.push(card)
     }
   }
+  const looks = botAvatarLooks(bots.bots)
   const sections = bots.projects.map((project) => {
     const lanes = bots.bots
       .filter((b) => b.project === project.id)
       .map((b) =>
         buildLane(
-          { id: b.id, name: b.name, project: project.id },
+          { id: b.id, name: b.name, project: project.id, avatar: looks.get(b.id)! },
           byBot.get(b.id) ?? [],
           signals,
           options.showHidden
@@ -197,7 +201,7 @@ export function buildBotBoard<T extends BotBoardCardInput>(
   return {
     sections,
     unassigned: buildLane(
-      { id: UNASSIGNED_LANE_ID, name: 'Unassigned', project: null },
+      { id: UNASSIGNED_LANE_ID, name: 'Unassigned', project: null, avatar: UNASSIGNED_BOT_AVATAR },
       unassigned,
       signals,
       options.showHidden

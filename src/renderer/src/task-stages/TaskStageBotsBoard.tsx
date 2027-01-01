@@ -14,6 +14,7 @@ import {
   formatElapsed
 } from '../../../shared/task-stages/task-stages-live-progress'
 import type { TaskStage } from '../../../shared/task-stages/task-stages-types'
+import { BotAvatar } from './BotAvatar'
 import { buildDesktopBotBoard, herdrBoardCards, hiddenBoardKeys } from './bots-board-model'
 import { HerdrTaskCard } from './HerdrTaskCard'
 import { TaskStageFlagBadge } from './TaskStageFlagBadge'
@@ -133,6 +134,7 @@ function BotLaneColumn({
       }`}
     >
       <header className="flex min-w-0 flex-wrap items-center gap-1.5 border-b border-worktree-sidebar-border px-2.5 py-1.5">
+        <BotAvatar look={lane.avatar} />
         <span className="min-w-0 truncate text-[12px] font-semibold text-foreground">
           {lane.name}
         </span>

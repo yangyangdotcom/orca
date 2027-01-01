@@ -19,6 +19,7 @@ In Bots view, a Borca-only panel covers the stage lanes. The upstream lanes stay
 - **Header strip:** an "N need you" count for the current selection. On the right, "This computer: <machine>", or "unknown (set bots.localMachine)".
 - **One lane per registered bot**, in registry order. Every bot shows even with no terminals (Herdr removes empty spaces). Bots with no task get a narrow lane.
 - **Lane header:**
+  - the bot's avatar (see [Bot avatars](#bot-avatars));
   - bot name;
   - state: **Needs you** / **Working** / **Idle** / **No task**;
   - a ticking time in state of the current task's primary tab;
@@ -50,6 +51,7 @@ Which cards it shows:
 
 The phone board (docs/borca-live-board.md) has the same **Stages | Bots** switch under its title, and in Bots view the project filter row, which scrolls sideways. Both choices are remembered on the phone (localStorage `borca.board.view`, `borca.board.project`). Bots is the default.
 
+- Each lane header starts with the same bot avatar as on the desktop, also on collapsed lanes.
 - Lanes stack vertically. Within a project the order is: bots that need you first, then working, then idle, then no task; registry order is kept within each group.
 - Lanes that need you or are working start open. Idle and no-task lanes start collapsed to one header line; tap to open.
 - A lane shows its current card(s) full size and the other tasks as compact cards. Tap a card to see its tabs and last output, as in the Stages view.
@@ -130,6 +132,56 @@ Validation is defensive. Bad entries are ignored one at a time: a non-object, a 
 
 Changes apply on the next config reload, within `pollSeconds`.
 
+## Bot avatars
+
+Each lane header starts with a round badge: the bot's initials on the bot's colour, with a small robot mark in the bottom-right corner. The desktop lane and the phone lane draw the same badge from the same data.
+
+- **Initials:** 1–2 characters from the bot name. A leading `@` and the `zhy ` prefix are ignored, then the first two letters are used: Mayou **Ma**, Fanqie **Fa**, Xiaoyao **Xi**, Zhangxin **Zh**, Lele **Le**, jinbaolai **Ji**, Vision **Vi**, Duricor **Du**, Ditlo **Di**, Whippets **Wh**.
+  - The bare `@zhy` bot is **Z**, so it does not read as Zhangxin's Zh.
+  - Two Latin words give their first letters ("Ben Lee" → BL). A CJK name gives its first character.
+  - The **Unassigned** lane shows a grey **?** and no robot mark.
+- **Colour:** from a fixed palette of 12 colours (Tailwind 700-level red, orange, yellow, green, teal, cyan, blue, indigo, violet, fuchsia, pink and a brown). Every one of them gives white initials at least 4.5:1 contrast, and the same fill is used in the light and the dark theme.
+  - Each bot starts at a hash of its id (FNV-1a, lower-case) modulo 12.
+  - Within one project (lanes shown side by side), a colour already taken by an earlier bot in registry order moves the later bot to the next free colour. Bots share a colour only when a project has more than 12 of them. Other projects do not affect each other.
+  - So a bot's colour is stable as long as the bots before it in its project stay the same. Adding or removing an earlier bot can move a later bot that had been pushed off a taken colour. To pin a colour, set `avatar.color`.
+- **Mark:** a generic robot head (antenna spark, ears, two eyes), drawn for Borca as one SVG path in `task-stages-bot-avatar.ts`. It is not the Grok logo. The repo's `src/shared/agent-icons/grok.png` is the Grok model logo, and no Grok Bot logo asset exists.
+
+Seeded colours:
+
+| Project  | Bot           | Initials | Colour            |
+| -------- | ------------- | -------- | ----------------- |
+| zhy      | @zhy          | Z        | `#be185d` pink    |
+| zhy      | @zhy Fanqie   | Fa       | `#15803d` green   |
+| zhy      | @zhy Xiaoyao  | Xi       | `#a21caf` fuchsia |
+| zhy      | @zhy Zhangxin | Zh       | `#0f766e` teal    |
+| zhy      | @zhy Mayou    | Ma       | `#92400e` brown   |
+| zhy      | @zhy Lele     | Le       | `#c2410c` orange  |
+| zhy      | @jinbaolai    | Ji       | `#b91c1c` red     |
+| zhy      | @zhy Vision   | Vi       | `#a16207` yellow  |
+| duricor  | @Duricor      | Du       | `#0e7490` cyan    |
+| ditlo    | @Ditlo        | Di       | `#15803d` green   |
+| whippets | @Whippets     | Wh       | `#c2410c` orange  |
+| —        | Unassigned    | ?        | `#64748b` slate   |
+
+### Override: `bots.list[].avatar`
+
+```json
+{
+  "id": "zhy",
+  "name": "@zhy",
+  "project": "zhy",
+  "spaces": ["desktop/zhy"],
+  "avatar": { "initials": "zhy", "color": "#0f766e" }
+}
+```
+
+- `initials`: 1–3 letters or digits (any script), after trimming. Anything else (spaces, punctuation, markup, emoji, longer text) is ignored and the derived initials are used.
+- `color`: `#rgb` or `#rrggbb` only, stored as lower-case `#rrggbb`. Colour names, `rgb()`, `url()` or anything else are ignored and the palette colour is used. The initials turn dark on a light override colour. An override colour that is also a palette colour keeps other bots in that project off it.
+- Each field is checked on its own. A bad `avatar` never drops the bot.
+- Because a bot entry with a seeded id replaces the whole bot, an override on a seeded bot repeats its `name`, `project` and `spaces`.
+
+Safety: initials are rendered as text only, on the desktop by React and on the phone with `textContent`. The phone sets the colours through CSSOM (`element.style`), never as a `style` attribute, and only after checking them against `#rrggbb` again. So the phone's CSP (`style-src 'self'`, no inline styles) stays unchanged.
+
 ## This computer (null machine)
 
 Herdr reports spaces on the computer running Borca with an empty machine. From the MacBook, desktop spaces are `desktop` and laptop spaces are `laptop`. From the desktop, its own spaces are empty and the MacBook is `macbook`. So an empty machine means "this computer", and Borca needs this computer's Herdr name:
@@ -149,12 +201,14 @@ The board header shows the result ("This computer: macbook"). If the host name d
 All Borca-only:
 
 - `src/shared/task-stages/task-stages-bots.ts`: registry, defaults, config parsing, host-name inference, machine + space resolution.
+- `src/shared/task-stages/task-stages-bot-avatar.ts`: avatar initials, palette and colour assignment, `avatar` override validation, the robot mark path.
 - `src/shared/task-stages/task-stages-bot-board.ts`: grouping into projects and lanes, lane state, current-task choice, project selection, phone lane order, Linear key split.
 - `src/main/task-stages/task-stages-config.ts` (`bots`, `snapshotBots`) and `task-stages-service.ts`: put `bots` in the snapshot.
 - `src/main/task-stages/web-board/`: `web-board-model.ts` (`WebBoardView.bots`), `web-board-client.ts`, `web-board-assets.ts`.
 - `src/renderer/src/task-stages/`:
   - `TaskStageBoardViewToggle.tsx`: header switch.
   - `TaskStageBotsBoard.tsx`: the view, plus `TaskStageBotsBoard.fixture.tsx`.
+  - `BotAvatar.tsx`: the lane avatar. The phone draws the same markup in `web-board-client.ts`, with the mark path passed in from the shared module.
   - `bots-board-model.ts`: card adapter and preferences.
   - `use-board-view.ts`.
   - `use-bots-board-overlay.tsx`: a separate React root over the lane area. It stops pointer events so the upstream area selection does not start under it.

@@ -204,6 +204,18 @@ describe('WebBoardModel Bots view', () => {
     expect(view.cards.find((c) => c.key === 'lele/ZHY-81-longyan01-rules')?.taskKey).toBe('ZHY-81')
   })
 
+  it('sends each lane its avatar from the shared model; Unassigned is a neutral "?"', () => {
+    expect(lane(view, 'mayou').avatar).toEqual({
+      initials: 'Ma',
+      background: '#92400e',
+      foreground: '#ffffff',
+      mark: true
+    })
+    expect(lane(view, 'zhy').avatar.initials).toBe('Z')
+    expect(lane(view, 'duricor').avatar.initials).toBe('Du')
+    expect(view.bots!.unassigned.avatar).toMatchObject({ initials: '?', mark: false })
+  })
+
   it('keeps both hide variants so the page toggle needs no grouping logic', () => {
     expect(lane(view, 'lele').visible).toEqual({
       current: ['lele/ZHY-81-longyan01-rules'],

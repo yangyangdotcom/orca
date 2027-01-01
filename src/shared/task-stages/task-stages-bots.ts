@@ -6,6 +6,8 @@
  * "bots" replaces or adds entries by id. Display-only: nothing here launches, sends or moves.
  */
 
+import { parseBotAvatarOverride, type BotAvatarOverride } from './task-stages-bot-avatar'
+
 export type BotSpace = { machine: string; space: string }
 
 export type BotProject = { id: string; name: string }
@@ -17,6 +19,8 @@ export type BotDefinition = {
   spaces: BotSpace[]
   /** Tab-name prefix the ping relay routes by; also picks among bots sharing one space. */
   herdrPrefix?: string
+  /** Lane avatar overrides (validated initials / #hex colour); see task-stages-bot-avatar.ts. */
+  avatar?: BotAvatarOverride
 }
 
 /** The parsed "bots" block of task-stages.json, merged with the seeded defaults. */
@@ -230,6 +234,7 @@ function parseBot(value: unknown, projects: ReadonlySet<string>): BotEntry | nul
     }
   }
   const herdrPrefix = text(raw.herdrPrefix, MAX_SPACE)
+  const avatar = parseBotAvatarOverride(raw.avatar)
   return {
     remove: false,
     bot: {
@@ -237,7 +242,8 @@ function parseBot(value: unknown, projects: ReadonlySet<string>): BotEntry | nul
       name: text(raw.name, MAX_NAME) ?? id,
       project,
       spaces,
-      ...(herdrPrefix ? { herdrPrefix } : {})
+      ...(herdrPrefix ? { herdrPrefix } : {}),
+      ...(avatar ? { avatar } : {})
     }
   }
 }

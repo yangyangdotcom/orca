@@ -1,12 +1,18 @@
+import { BOT_MARK_PATH, BOT_MARK_VIEWBOX } from '../../../shared/task-stages/task-stages-bot-avatar'
+
 /**
  * The phone board's script, served as /app.js. Plain ES5-ish JavaScript so old mobile browsers
  * run it; it builds the DOM with textContent only (no innerHTML), so card text cannot inject
  * markup. Read-only: the only requests are GET /events (SSE) and GET /api/tab. The Stages | Bots
  * view and the Bots project filter are remembered in localStorage (docs/borca-bots-view.md).
  *
- * Kept as a raw string: no backticks or dollar-brace sequences may appear in it.
+ * Kept as a raw string: no backticks or dollar-brace sequences may appear in it. The bot avatar's
+ * robot mark comes from the shared task-stages-bot-avatar.ts, passed in as the IIFE's argument;
+ * initials and colours arrive per lane in the board data (WebBotLane.avatar).
  */
-export const WEB_BOARD_CLIENT_JS = String.raw`(function () {
+const BOT_MARK_JSON = JSON.stringify({ viewBox: BOT_MARK_VIEWBOX, path: BOT_MARK_PATH })
+
+const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
   'use strict';
   var STORE = 'borca.board.showHidden';
   var VIEW_STORE = 'borca.board.view';
@@ -178,6 +184,36 @@ export const WEB_BOARD_CLIENT_JS = String.raw`(function () {
     }
   }
 
+  // Bot avatar (docs/borca-bots-view.md): same markup as the desktop BotAvatar. Colours are set
+  // through CSSOM (the CSP forbids inline style attributes) and only as #rrggbb.
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  var HEX = /^#[0-9a-f]{6}$/;
+  function renderAvatar(look) {
+    var safe = !!look && typeof look.initials === 'string' && look.initials.length > 0 &&
+      look.initials.length <= 6 && HEX.test(look.background) && HEX.test(look.foreground);
+    var node = el('span', 'avatar' + (safe && look.initials.length > 2 ? ' long' : ''), safe ? look.initials : '?');
+    node.setAttribute('aria-hidden', 'true');
+    if (!safe) { return node; }
+    node.setAttribute('data-avatar', look.initials);
+    node.style.backgroundColor = look.background;
+    node.style.color = look.foreground;
+    if (look.mark) {
+      var mark = el('span', 'avatar-mark');
+      var svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', BOT_MARK.viewBox);
+      svg.setAttribute('width', '8');
+      svg.setAttribute('height', '8');
+      svg.setAttribute('fill', 'currentColor');
+      var path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('fill-rule', 'evenodd');
+      path.setAttribute('d', BOT_MARK.path);
+      svg.appendChild(path);
+      mark.appendChild(svg);
+      node.appendChild(mark);
+    }
+    return node;
+  }
+
   function renderLane(lane, parent) {
     var urgent = lane.state === 'needs-you' || lane.state === 'working';
     var open = state.laneOpen[lane.id] === undefined ? urgent : state.laneOpen[lane.id];
@@ -187,6 +223,7 @@ export const WEB_BOARD_CLIENT_JS = String.raw`(function () {
     head.type = 'button';
     head.setAttribute('data-lane', lane.id);
     head.setAttribute('aria-expanded', open ? 'true' : 'false');
+    head.appendChild(renderAvatar(lane.avatar));
     head.appendChild(el('span', 'lane-name', lane.name));
     head.appendChild(el('span', 'lane-state', LANE_STATE[lane.state] || lane.state));
     var meta = el('span', 'lane-meta');
@@ -398,5 +435,6 @@ export const WEB_BOARD_CLIENT_JS = String.raw`(function () {
     };
   }
   connect();
-})();
-`
+})`
+
+export const WEB_BOARD_CLIENT_JS = `${CLIENT_IIFE}(${BOT_MARK_JSON});\n`
