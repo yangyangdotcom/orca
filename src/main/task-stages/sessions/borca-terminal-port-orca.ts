@@ -21,7 +21,8 @@ import {
  * - CLAUDE_CONFIG_DIR rides `accountEnv`: with `startupAgent` the launch plan's env replaces `env`,
  *   while `accountEnv` is merged over it (runtime-agent-terminal-startup.ts).
  * - Send: `sendTerminalAgentPrompt` with `onPermission: 'refuse'`, so Orca's own dialog guards run
- *   as well; Borca's `beforeWrite` re-check runs right before the PTY write.
+ *   as well; Borca's `beforeWrite` re-check runs right before each PTY write (paste, then Enter:
+ *   see borca-send-guard.ts).
  *
  * Not exercised against a live Orca runtime on this dev box; see docs/borca-terminals-pilot.md.
  */
@@ -162,6 +163,13 @@ export function createOrcaTerminalPort(deps: {
 
     lastInputAt(ptyId) {
       return deps.runtime()?.parts.records.terminalRunFacts.readLastDrivingInputAt(ptyId) ?? null
+    },
+
+    typedInput(ptyId) {
+      const facts = deps.runtime()?.parts.records.terminalRunFacts
+      return facts
+        ? { count: facts.readTypedInputRevision(ptyId), at: facts.readLastTypedInputAt(ptyId) }
+        : null
     },
 
     async send(handle, text, beforeWrite) {

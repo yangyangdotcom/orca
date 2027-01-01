@@ -83,6 +83,40 @@ export const DEFAULT_FS = {
   }
 }
 
+/**
+ * A send that typed something (or may have) before it failed. Never "nothing was typed": a second
+ * send would stack on it, so it is outcome-unknown (CLI exit 10: read the session first).
+ * - `maybe-typed` / `typed`: Enter was not pressed; the text may sit unsent in Claude's input box.
+ * - `entered`: Enter was pressed, but Orca did not see Claude take the text.
+ */
+export function sendNotSubmitted(
+  session: string,
+  outcome: 'maybe-typed' | 'typed' | 'entered',
+  why: string,
+  state: BorcaSessionLiveState
+): TaskStoreError {
+  const what =
+    outcome === 'entered'
+      ? `the text was typed into Claude's input box of session ${session} and Enter was pressed, ` +
+        `but Orca did not see Claude take it (${why})`
+      : `the text ${outcome === 'typed' ? 'was' : 'may have been'} typed into Claude's input box ` +
+        `of session ${session}, but Enter was not pressed (${why})`
+  return new TaskStoreError(
+    'outcome-unknown',
+    `${what}. Do not send it again: run \`orca borca-task session read ${session}\` to see ` +
+      `whether it arrived or sits there unsent; if it sits there, tell Ben (he can press Enter or ` +
+      `clear it).`,
+    {
+      operation: 'send',
+      reason: outcome === 'entered' ? 'not-confirmed' : 'not-submitted',
+      typed: outcome === 'maybe-typed' ? 'maybe' : true,
+      entered: outcome === 'entered',
+      session,
+      state
+    }
+  )
+}
+
 export function refused(
   reason: string,
   state: BorcaSessionLiveState,

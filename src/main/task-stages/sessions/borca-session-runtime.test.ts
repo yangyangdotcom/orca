@@ -420,6 +420,101 @@ describe('session send (only if idle)', () => {
     expect(await failure(runtime.send(mayou, id, 'x'))).toMatchObject({ code: 'refused' })
     expect(port.sends).toHaveLength(0)
   })
+
+  // Orca calls beforeWrite before the paste and again before Enter; the paste is recorded as
+  // driving input in between. The fake port does the same.
+  describe('the check before Enter', () => {
+    it("lets Borca's own paste through and presses Enter", async () => {
+      const id = await running()
+      clock += 1000
+      port.raceBeforeEnter = () => {
+        clock += 2_000
+      }
+      expect(await runtime.send(mayou, id, 'Please run the tests')).toMatchObject({ sent: true })
+      expect(port.sends).toEqual([{ handle: 'term_1', text: 'Please run the tests' }])
+      expect(port.typedInput('pty_1').count).toBe(2)
+      // Borca's Enter, written over 1.5 s after the first check, is not taken for a person's typing.
+      clock += 1000
+      port.setRow('pane_1', { state: 'done', stateStartedAt: clock })
+      expect(await runtime.send(mayou, id, 'next')).toMatchObject({ sent: true })
+    })
+
+    // true: the row did not move, so the send stays pending until Claude reports again.
+    const unsafe: [string, () => void, boolean][] = [
+      ['a person typed after the paste', () => port.type('pty_1', clock + 1), true],
+      ['a click after the paste', () => port.inputs.set('pty_1', clock + 2), true],
+      [
+        'a permission dialog',
+        () => port.rows.set('pane_1', { ...baseRow(), state: 'waiting', toolName: 'Bash' }),
+        false
+      ],
+      ['a question', () => port.rows.set('pane_1', { ...baseRow(), question: true }), false],
+      ['Claude exited', () => port.rows.set('pane_1', { ...baseRow(), agentEnded: true }), false],
+      ['the row vanished', () => port.rows.delete('pane_1'), true]
+    ]
+    for (const [what, arrange, staysPending] of unsafe) {
+      it(`keeps Enter back on ${what} and says the text was typed`, async () => {
+        const id = await running()
+        clock += 1000
+        port.raceBeforeEnter = arrange
+        const error = await failure(runtime.send(mayou, id, 'Please run the tests'))
+        expect(error).toMatchObject({
+          code: 'outcome-unknown',
+          reason: 'not-submitted',
+          extra: { operation: 'send', typed: true, entered: false, session: id }
+        })
+        expect(error.message).not.toContain('nothing was typed')
+        expect(error.message).toContain('Enter was not pressed')
+        expect(port.pastes).toHaveLength(1)
+        expect(port.sends).toHaveLength(0)
+        // A second send must not stack on the unsent text.
+        port.raceBeforeEnter = null
+        expect(await failure(runtime.send(mayou, id, 'again'))).toMatchObject({ code: 'refused' })
+        expect(port.pastes).toHaveLength(1)
+        expect((await runtime.wait(mayou, id, 0)).pendingSend).toBe(staysPending)
+      })
+    }
+
+    it('says nothing was typed when Orca stops after the first check without writing', async () => {
+      const id = await running()
+      clock += 1000
+      port.failBeforePaste = 'agent_permission_prompt'
+      const error = await failure(runtime.send(mayou, id, 'x'))
+      expect(error).toMatchObject({ code: 'refused', reason: 'write-refused' })
+      expect(error.message).toContain('nothing was typed')
+      expect(port.pastes).toHaveLength(0)
+      expect((await runtime.wait(mayou, id, 0)).pendingSend).toBe(false)
+    })
+
+    it('says the text may have been typed when input was recorded before Orca failed', async () => {
+      const id = await running()
+      clock += 1000
+      // Orca records the paste, then the PTY refuses the bytes.
+      port.beforePaste = () => port.type('pty_1')
+      port.failBeforePaste = 'terminal_not_writable'
+      const error = await failure(runtime.send(mayou, id, 'x'))
+      expect(error).toMatchObject({
+        code: 'outcome-unknown',
+        reason: 'not-submitted',
+        extra: { typed: 'maybe', entered: false }
+      })
+      expect(error.message).toContain('may have been typed')
+    })
+
+    it('says Enter was pressed when Orca fails after writing it', async () => {
+      const id = await running()
+      clock += 1000
+      port.failAfterEnter = 'agent_prompt_stalled'
+      const error = await failure(runtime.send(mayou, id, 'x'))
+      expect(error).toMatchObject({
+        code: 'outcome-unknown',
+        reason: 'not-confirmed',
+        extra: { typed: true, entered: true }
+      })
+      expect(error.message).toContain('Enter was pressed')
+      expect(port.sends).toHaveLength(1)
+    })
+  })
 })
 
 describe('session wait, read and close', () => {

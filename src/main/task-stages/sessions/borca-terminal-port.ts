@@ -71,9 +71,12 @@ export type BorcaTerminalPort = {
   agentRow(paneKey: string): PortRow | null
   /** Last time anyone drove input into the PTY (ms), including Borca's own writes. */
   lastInputAt(ptyId: string): number | null
+  /** Typed (not pointer) input to the PTY's current process, Borca's own included: how many, and
+   *  the last one's time (ms); null when it cannot be read. */
+  typedInput(ptyId: string): { count: number; at: number | null } | null
   /**
-   * Types text and presses Enter. `beforeWrite` runs inside Orca's writer right before the bytes go
-   * to the PTY; throwing there cancels the write.
+   * Types text and presses Enter. `beforeWrite` runs inside Orca's writer right before each write
+   * (the paste, then Enter, and any re-paste or extra Enter); throwing there cancels that write.
    */
   send(handle: string, text: string, beforeWrite: () => void): Promise<void>
   close(handle: string): Promise<void>

@@ -37,11 +37,22 @@ export class FakePort implements BorcaTerminalPort {
   screens = new Map<string, string>()
   drafts = new Map<string, string>()
   inputs = new Map<string, number>()
+  typed = new Map<string, { count: number; at: number }>()
+  /** Texts whose paste was written, Enter or not. `sends` holds the ones Enter was written for. */
+  pastes: { handle: string; text: string }[] = []
   live = new Set<string>()
   /** 'unknown': create throws a plain error (a terminal may exist); 'not-started': certain none. */
   failCreate: false | 'unknown' | 'not-started' = false
   /** Runs inside send() right before beforeWrite (a state change racing the write). */
   raceBeforeWrite: (() => void) | null = null
+  /** Runs inside send() after the paste, before the check ahead of Enter. */
+  raceBeforeEnter: (() => void) | null = null
+  /** Runs inside send() after the first check, before the paste could fail. */
+  beforePaste: (() => void) | null = null
+  /** Throws inside send() after the first check, before the paste (Orca's own guards refusing). */
+  failBeforePaste: string | null = null
+  /** Throws inside send() after Enter was written (Orca not seeing Claude take the prompt). */
+  failAfterEnter: string | null = null
   private rowListeners = new Set<(paneKey: string) => void>()
   private exitListeners = new Map<string, () => void>()
   private n = 0
@@ -89,10 +100,34 @@ export class FakePort implements BorcaTerminalPort {
   lastInputAt(ptyId: string) {
     return this.inputs.get(ptyId) ?? null
   }
+  typedInput(ptyId: string) {
+    return this.typed.get(ptyId) ?? { count: 0, at: null }
+  }
+  /** Typed input as Orca records it, before the bytes reach the PTY. */
+  type(ptyId: string, at = this.now()): void {
+    this.inputs.set(ptyId, at)
+    this.typed.set(ptyId, { count: this.typedInput(ptyId).count + 1, at })
+  }
+  /** Like Orca's writer for Claude: check, paste, check again, Enter. */
   async send(handle: string, text: string, beforeWrite: () => void) {
+    const ptyId = handle.replace('term_', 'pty_')
     this.raceBeforeWrite?.()
     beforeWrite()
+    this.beforePaste?.()
+    if (this.failBeforePaste) {
+      throw new Error(this.failBeforePaste)
+    }
+    this.type(ptyId)
+    this.pastes.push({ handle, text })
+    this.drafts.set(handle, text)
+    this.raceBeforeEnter?.()
+    beforeWrite()
+    this.type(ptyId)
+    this.drafts.delete(handle)
     this.sends.push({ handle, text })
+    if (this.failAfterEnter) {
+      throw new Error(this.failAfterEnter)
+    }
   }
   async close(handle: string) {
     this.closes.push(handle)

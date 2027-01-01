@@ -30,8 +30,10 @@ import {
   invalid,
   createFailure,
   refused,
+  sendNotSubmitted,
   unavailable
 } from './borca-session-errors'
+import { BorcaSendGuard } from './borca-send-guard'
 import { planSessionStart, type SessionStartPlan } from './borca-session-start'
 import type { SessionRuntimeDeps, SessionView, StartSessionInput } from './borca-session-types'
 
@@ -371,8 +373,9 @@ export class BorcaSessionRuntime {
 
   /**
    * Types text into the session only if Claude is idle. The gate runs on facts read in this call;
-   * Orca's writer then calls back right before the PTY write, where the agent row and input time
-   * are compared again synchronously. Anything that moved in between refuses the send.
+   * Orca's writer then calls back before the paste and again before Enter (borca-send-guard.ts).
+   * Anything that moved before the paste refuses the send with nothing typed; something unsafe
+   * after it keeps Enter back and reports the text as typed but not sent.
    */
   async send(
     identity: StoreIdentity,
@@ -406,37 +409,33 @@ export class BorcaSessionRuntime {
       if (!decision.ok) {
         throw refused(decision.reason, decision.state, decision.message)
       }
-      const inputBefore = track.ptyRef ? port.lastInputAt(track.ptyRef) : null
-      let late: string | null = null
+      const guard = BorcaSendGuard.forTrack(port, track, row!)
+      const before = { pending: track.pendingSendSince, botWrite: track.lastBotWriteAt }
       try {
         await port.send(track.handle, text, () => {
-          const now = track.paneKey ? port.agentRow(track.paneKey) : null
-          if (
-            !now ||
-            now.state !== row!.state ||
-            now.stateStartedAt !== row!.stateStartedAt ||
-            now.updatedAt !== row!.updatedAt ||
-            (track.ptyRef ? port.lastInputAt(track.ptyRef) : null) !== inputBefore
-          ) {
-            late = 'state changed right before the write'
-            throw new Error(late)
+          const why = guard.check()
+          if (why) {
+            throw new Error(why)
           }
           const at = this.now()
-          track.pendingSendSince = at
+          track.pendingSendSince = guard.passed === 1 ? at : track.pendingSendSince
+          // Every passed check precedes a Borca write (the paste, then Enter): its input is Borca's.
           track.lastBotWriteAt = at
         })
       } catch (error) {
-        if (late) {
-          throw refused('working', 'unknown', late)
+        const why = guard.refusal ?? errorMessage(error).slice(0, 200)
+        const outcome = guard.outcome()
+        if (outcome !== 'nothing') {
+          throw sendNotSubmitted(track.sessionId, outcome, why, track.live.state)
         }
-        throw new TaskStoreError(
-          'refused',
-          `nothing was typed: ${errorMessage(error).slice(0, 200)}`,
-          {
-            reason: 'write-refused',
-            state: track.live.state
-          }
-        )
+        track.pendingSendSince = before.pending
+        track.lastBotWriteAt = before.botWrite
+        throw guard.refusal
+          ? refused('working', 'unknown', why)
+          : new TaskStoreError('refused', `nothing was typed: ${why}`, {
+              reason: 'write-refused',
+              state: track.live.state
+            })
       }
       // Read once after sending: did Claude pick it up (a new state, or the text on screen)?
       const probe = text.trim().split('\n')[0]!.slice(0, 40)
