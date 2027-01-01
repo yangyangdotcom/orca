@@ -1,0 +1,84 @@
+import type { BorcaPingReason } from '#shared/task-stages/sessions/borca-session-ping'
+import type { TaskStagesClaudeAccount } from '#shared/task-stages/task-stages-claude-account'
+import type { StoreSessionLive } from '#shared/task-stages/task-store/task-store-board'
+import type { StoreSession, StoreTask } from '#shared/task-stages/task-store/task-store-types'
+import type { TaskStagesConfig } from '../task-stages-config'
+import type { TaskStore } from '../task-store/task-store'
+import type { BorcaSessionsConfig } from './borca-sessions-config'
+import type { BorcaTerminalPort } from './borca-terminal-port'
+
+/** Shapes shared by the Borca session runtime, its start checks and the task API. */
+
+export type SessionRuntimeConfig = {
+  /** task-stages itself is on. */
+  enabled: boolean
+  sessions: BorcaSessionsConfig
+  claudeAccounts: Record<string, TaskStagesClaudeAccount>
+  /** Borca's per-project account routing; a mapping to another folder makes a start conflict. */
+  routing: Pick<TaskStagesConfig, 'git' | 'herdr' | 'claudeAccounts' | 'projectClaudeAccount'>
+  /** bots.localMachine or the host-name guess. */
+  localMachine: string | null
+}
+
+export type StartSessionInput = {
+  key: string
+  role: string
+  cwd: string
+  model: string | null
+  prompt: string | null
+  slug: string | null
+  machine: string | null
+  backend: string | null
+}
+
+export type SessionView = {
+  id: string
+  task: string
+  project: string
+  backend: 'borca'
+  bot: string
+  title: string
+  role: string
+  machine: string
+  cwd: string
+  model: string | null
+  account: string
+  status: StoreSession['status']
+  terminal: string | null
+  claudeSessionId: string | null
+  startedAt: string
+  closedAt: string | null
+  closeReason: string | null
+  live: StoreSessionLive
+}
+
+export type PingRequest = {
+  project: string
+  task: StoreTask
+  session: StoreSession
+  reason: BorcaPingReason
+  notification: string
+  lastMessage: string
+  claudeSessionId: string
+  at: number
+  eventKey: string
+}
+
+export type SessionRuntimeDeps = {
+  store: () => TaskStore | null
+  config: () => SessionRuntimeConfig
+  port: () => BorcaTerminalPort
+  /** A managed session finished a turn, needs input, errored or exited (pings are opt-in). */
+  ping?: (request: PingRequest) => void
+  /** Board data changed (live state of a session). */
+  onLiveChange?: () => void
+  now?: () => number
+  log?: (message: string) => void
+  fs?: {
+    realpath: (path: string) => Promise<string>
+    isDirectory: (path: string) => Promise<boolean>
+  }
+  sleep?: (ms: number) => Promise<void>
+  /** Poll interval for screen-only states (shell prompt, usage limit without a hook). */
+  pollMs?: number
+}
