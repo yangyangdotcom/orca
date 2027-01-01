@@ -1,0 +1,197 @@
+import { deflateSync } from 'node:zlib'
+
+/**
+ * Static parts of the phone board, all served by the board's own server (no CDN, no inline
+ * script or style, so the CSP can be 'self' only). The client script is web-board-client.ts.
+ */
+export const WEB_BOARD_THEME = '#0f172a'
+
+export const WEB_BOARD_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="${WEB_BOARD_THEME}">
+<meta name="referrer" content="no-referrer">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Borca Board">
+<title>Borca Board</title>
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top">
+  <h1>Borca Board</h1>
+  <span id="conn" class="conn" data-state="connecting">connecting</span>
+  <button id="toggle-hidden" class="toggle" type="button" aria-pressed="false">Show hidden</button>
+</header>
+<main id="board" aria-live="polite"><p class="empty">Loading…</p></main>
+<footer class="foot">Read-only view of the Workspace board. Nothing here can change Herdr.</footer>
+<script src="/app.js" defer></script>
+</body>
+</html>
+`
+
+export const WEB_BOARD_CSS = `
+:root { color-scheme: dark; --bg: ${WEB_BOARD_THEME}; --card: #1e293b; --line: #334155;
+  --fg: #e2e8f0; --muted: #94a3b8; --warn: #f59e0b; --bad: #f87171; --ok: #34d399; --work: #38bdf8; }
+@media (prefers-color-scheme: light) {
+  :root { color-scheme: light; --bg: #f8fafc; --card: #ffffff; --line: #cbd5e1;
+    --fg: #0f172a; --muted: #64748b; --warn: #b45309; --bad: #dc2626; --ok: #047857; --work: #0369a1; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.top h1 { margin: 0; font-size: 17px; flex: 1; }
+.conn { font-size: 12px; color: var(--muted); }
+.conn::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  margin-right: 4px; background: var(--muted); vertical-align: middle; }
+.conn[data-state="live"]::before { background: var(--ok); }
+.conn[data-state="reconnecting"]::before, .conn[data-state="expired"]::before { background: var(--bad); }
+.toggle, .btn { font: inherit; font-size: 13px; color: var(--fg); background: var(--card);
+  border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; }
+main { padding: 8px 10px 24px; }
+.section { margin: 10px 0 4px; font-size: 13px; font-weight: 600; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .04em; }
+.section.attn { color: var(--warn); }
+.card { margin: 6px 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.card.attn { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn) inset; }
+.card.dim { opacity: .6; }
+.head { display: block; width: 100%; text-align: left; font: inherit; color: inherit;
+  background: none; border: 0; padding: 10px 12px; }
+.row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.chip { flex: none; font-size: 11px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
+.title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flag { flex: none; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; color: var(--bad); border: 1px solid var(--bad); }
+.flag.offline { color: var(--muted); border-color: var(--line); }
+.activity { margin-top: 4px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta { margin-top: 3px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.state-working { color: var(--work); } .state-permission { color: var(--warn); } .state-done { color: var(--ok); }
+.detail { border-top: 1px solid var(--line); padding: 8px 12px 10px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.tab[aria-pressed="true"] { border-color: var(--work); }
+pre.out { margin: 6px 0 0; max-height: 45vh; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.err { color: var(--bad); font-size: 13px; }
+.empty { color: var(--muted); text-align: center; margin-top: 32px; }
+.foot { color: var(--muted); font-size: 11px; text-align: center; padding: 0 12px 16px; }
+`
+
+export function webBoardManifest(token: string): string {
+  return JSON.stringify({
+    name: 'Borca Board',
+    short_name: 'Borca',
+    description: 'Read-only view of the Borca Workspace board',
+    // iOS and Android home-screen apps keep their own cookies; the token in start_url signs them in.
+    start_url: `/?token=${encodeURIComponent(token)}`,
+    scope: '/',
+    display: 'standalone',
+    background_color: WEB_BOARD_THEME,
+    theme_color: WEB_BOARD_THEME,
+    icons: [
+      { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+      { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' }
+    ]
+  })
+}
+
+/** Three board columns with cards, as fractions of the icon: [x0, x1, y0, y1, colour]. */
+const ICON_BLOCKS: [number, number, number, number, [number, number, number]][] = [
+  [0.2, 0.37, 0.22, 0.42, [56, 189, 248]],
+  [0.2, 0.37, 0.46, 0.62, [56, 189, 248]],
+  [0.415, 0.585, 0.22, 0.36, [245, 158, 11]],
+  [0.415, 0.585, 0.4, 0.56, [245, 158, 11]],
+  [0.415, 0.585, 0.6, 0.78, [245, 158, 11]],
+  [0.63, 0.8, 0.22, 0.48, [52, 211, 153]]
+]
+const BG: [number, number, number] = [15, 23, 42]
+
+const hex = ([r, g, b]: [number, number, number]): string =>
+  `#${[r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')}`
+
+export const WEB_BOARD_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<rect width="100" height="100" rx="20" fill="${hex(BG)}"/>
+${ICON_BLOCKS.map(
+  ([x0, x1, y0, y1, c]) =>
+    `<rect x="${x0 * 100}" y="${y0 * 100}" width="${((x1 - x0) * 100).toFixed(1)}" height="${((y1 - y0) * 100).toFixed(1)}" rx="3" fill="${hex(c)}"/>`
+).join('\n')}
+</svg>
+`
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256)
+  for (let n = 0; n < 256; n += 1) {
+    let c = n
+    for (let k = 0; k < 8; k += 1) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    }
+    table[n] = c >>> 0
+  }
+  return table
+})()
+
+function crc32(data: Buffer): number {
+  let c = 0xffffffff
+  for (const byte of data) {
+    c = CRC_TABLE[(c ^ byte) & 0xff]! ^ (c >>> 8)
+  }
+  return (c ^ 0xffffffff) >>> 0
+}
+
+function chunk(type: string, data: Buffer): Buffer {
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length)
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(body))
+  return Buffer.concat([length, body, crc])
+}
+
+const pngCache = new Map<number, Buffer>()
+
+/** The board icon as an opaque RGB PNG (iOS rounds the corners itself). */
+export function webBoardIconPng(size: number): Buffer {
+  const cached = pngCache.get(size)
+  if (cached) {
+    return cached
+  }
+  const rowBytes = size * 3 + 1
+  const raw = Buffer.alloc(rowBytes * size)
+  for (let y = 0; y < size; y += 1) {
+    raw[y * rowBytes] = 0
+    for (let x = 0; x < size; x += 1) {
+      const fx = (x + 0.5) / size
+      const fy = (y + 0.5) / size
+      const block = ICON_BLOCKS.find(
+        ([x0, x1, y0, y1]) => fx >= x0 && fx < x1 && fy >= y0 && fy < y1
+      )
+      const [r, g, b] = block ? block[4] : BG
+      const at = y * rowBytes + 1 + x * 3
+      raw[at] = r
+      raw[at + 1] = g
+      raw[at + 2] = b
+    }
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(size, 0)
+  header.writeUInt32BE(size, 4)
+  header[8] = 8 // bit depth
+  header[9] = 2 // colour type: RGB
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0))
+  ])
+  pngCache.set(size, png)
+  return png
+}

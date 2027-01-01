@@ -178,4 +178,6 @@ export function registerLazySecondaryIpcHandlers(
     const { registerTaskStagesHandlers } = await import('../../task-stages/task-stages-ipc')
     registerTaskStagesHandlers(ipc)
   })
+  // Borca: the phone board (docs/borca-live-board.md) runs without waiting for the board UI.
+  setTimeout(() => void import('../../task-stages/task-stages-web-board-startup'), 5_000).unref()
 }

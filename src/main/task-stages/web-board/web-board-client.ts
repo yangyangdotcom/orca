@@ -1,0 +1,255 @@
+/**
+ * The phone board's script, served as /app.js. Plain ES5-ish JavaScript so old mobile browsers
+ * run it; it builds the DOM with textContent only (no innerHTML), so card text cannot inject
+ * markup. Read-only: the only requests are GET /events (SSE) and GET /api/tab.
+ *
+ * Kept as a raw string: no backticks or dollar-brace sequences may appear in it.
+ */
+export const WEB_BOARD_CLIENT_JS = String.raw`(function () {
+  'use strict';
+  var STORE = 'borca.board.showHidden';
+  var OUTPUT_LINES = 12;
+  var state = { view: null, offset: 0, open: {}, selected: {}, output: {}, showHidden: false };
+  try { state.showHidden = localStorage.getItem(STORE) === '1'; } catch (e) {}
+
+  var board = document.getElementById('board');
+  var conn = document.getElementById('conn');
+  var toggle = document.getElementById('toggle-hidden');
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) { node.className = cls; }
+    if (text !== undefined && text !== null) { node.textContent = String(text); }
+    return node;
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function elapsed(ms) {
+    var s = Math.floor(Math.max(0, isFinite(ms) ? ms : 0) / 1000);
+    if (s < 60) { return s + 's'; }
+    var m = Math.floor(s / 60);
+    if (m < 60) { return m + 'm ' + pad(s % 60) + 's'; }
+    var h = Math.floor(m / 60);
+    if (h < 24) { return h + 'h ' + pad(m % 60) + 'm'; }
+    return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
+  }
+  function serverNow() { return Date.now() + state.offset; }
+  function flagText(flag) {
+    if (!flag) { return null; }
+    if (flag.kind === 'permission') { return 'Needs permission'; }
+    if (flag.kind === 'stalled') { return 'Stalled ' + (flag.minutes || 0) + 'm'; }
+    if (flag.kind === 'offline') { return 'Offline'; }
+    return null;
+  }
+  function setConn(value, label) {
+    conn.setAttribute('data-state', value);
+    conn.textContent = label || value;
+  }
+  function stageLabel(id) {
+    var stages = (state.view && state.view.stages) || [];
+    for (var i = 0; i < stages.length; i += 1) { if (stages[i].id === id) { return stages[i].label; } }
+    return id;
+  }
+  function sinceSpan(state0, since) {
+    var span = el('span', 'state-' + (state0 || 'unknown'));
+    span.setAttribute('data-since', String(since));
+    span.setAttribute('data-state-name', state0 || '');
+    span.textContent = (state0 || '') + ' ' + elapsed(serverNow() - since);
+    return span;
+  }
+
+  function renderOutput(detail, terminal) {
+    var out = state.output[terminal];
+    var bar = el('div', 'row');
+    bar.appendChild(el('span', 'meta', 'Last output'));
+    var spacer = el('span', 'title'); bar.appendChild(spacer);
+    var refresh = el('button', 'btn', 'Refresh');
+    refresh.type = 'button';
+    refresh.setAttribute('data-refresh', terminal);
+    bar.appendChild(refresh);
+    detail.appendChild(bar);
+    if (out && out.status === 'error') {
+      detail.appendChild(el('div', 'err', out.message));
+    } else {
+      detail.appendChild(el('pre', 'out', out && out.status === 'ready' ? (out.text || '(no output)') : 'Loading…'));
+    }
+  }
+
+  function renderCard(card, inAttention) {
+    var wrap = el('div', 'card' + (card.attention ? ' attn' : '') + (card.hidden ? ' dim' : ''));
+    wrap.setAttribute('data-key', card.key);
+    var head = el('button', 'head');
+    head.type = 'button';
+    head.setAttribute('data-card', card.key);
+    head.setAttribute('aria-expanded', state.open[card.key] ? 'true' : 'false');
+    var row = el('div', 'row');
+    if (card.game) { row.appendChild(el('span', 'chip', card.game)); }
+    row.appendChild(el('span', 'title', card.task));
+    row.appendChild(el('span', 'chip', card.machine || 'desktop'));
+    var flag = flagText(card.flag);
+    if (flag) { row.appendChild(el('span', 'flag' + (card.flag.kind === 'offline' ? ' offline' : ''), flag)); }
+    head.appendChild(row);
+    if (card.activity) { head.appendChild(el('div', 'activity', card.activity)); }
+    var meta = el('div', 'meta');
+    var parts = [];
+    if (inAttention) { parts.push(document.createTextNode(stageLabel(card.stage))); }
+    if (card.since !== null && card.since !== undefined) { parts.push(sinceSpan(card.state, card.since)); }
+    else if (card.state) { parts.push(el('span', 'state-' + card.state, card.state)); }
+    if (card.turns !== null && card.turns !== undefined) { parts.push(document.createTextNode('turn ' + card.turns)); }
+    if (card.steps) { parts.push(document.createTextNode(card.steps.done + '/' + card.steps.total + ' steps')); }
+    if (card.hidden) { parts.push(document.createTextNode(card.hidden === 'done' ? 'finished' : 'idle')); }
+    for (var i = 0; i < parts.length; i += 1) {
+      if (i > 0) { meta.appendChild(document.createTextNode(' · ')); }
+      meta.appendChild(parts[i]);
+    }
+    head.appendChild(meta);
+    wrap.appendChild(head);
+    if (state.open[card.key]) {
+      var detail = el('div', 'detail');
+      var tabs = el('div', 'tabs');
+      var selected = state.selected[card.key];
+      for (var t = 0; t < card.tabs.length; t += 1) {
+        var tab = card.tabs[t];
+        var b = el('button', 'btn tab');
+        b.type = 'button';
+        b.setAttribute('data-tab', tab.terminal);
+        b.setAttribute('data-for', card.key);
+        b.setAttribute('aria-pressed', tab.terminal === selected ? 'true' : 'false');
+        b.appendChild(document.createTextNode(tab.tab + ' '));
+        b.appendChild(el('span', 'state-' + tab.state, tab.state));
+        tabs.appendChild(b);
+      }
+      detail.appendChild(tabs);
+      if (selected) { renderOutput(detail, selected); }
+      wrap.appendChild(detail);
+    }
+    return wrap;
+  }
+
+  function render() {
+    var view = state.view;
+    var scrollY = window.scrollY;
+    board.textContent = '';
+    if (!view) { board.appendChild(el('p', 'empty', 'Loading…')); return; }
+    if (!view.enabled) { board.appendChild(el('p', 'empty', 'Task stages are turned off on the desktop.')); return; }
+    var visible = [];
+    var hiddenCount = 0;
+    for (var i = 0; i < view.cards.length; i += 1) {
+      var card = view.cards[i];
+      if (card.hidden && !state.showHidden) { hiddenCount += 1; continue; }
+      visible.push(card);
+    }
+    toggle.textContent = state.showHidden ? 'Hide finished' : (hiddenCount > 0 ? 'Show ' + hiddenCount + ' hidden' : 'Show hidden');
+    toggle.setAttribute('aria-pressed', state.showHidden ? 'true' : 'false');
+    var attention = visible.filter(function (c) { return c.attention; });
+    if (attention.length > 0) {
+      board.appendChild(el('h2', 'section attn', 'Needs you (' + attention.length + ')'));
+      attention.forEach(function (c) { board.appendChild(renderCard(c, true)); });
+    }
+    view.stages.forEach(function (stage) {
+      var cards = visible.filter(function (c) { return !c.attention && c.stage === stage.id; });
+      if (cards.length === 0) { return; }
+      board.appendChild(el('h2', 'section', stage.label + ' (' + cards.length + ')'));
+      cards.forEach(function (c) { board.appendChild(renderCard(c, false)); });
+    });
+    if (visible.length === 0) {
+      board.appendChild(el('p', 'empty', hiddenCount > 0 ? 'Everything is finished or idle.' : 'No Herdr tasks right now.'));
+    }
+    window.scrollTo(0, scrollY);
+  }
+
+  function findCard(key) {
+    var cards = (state.view && state.view.cards) || [];
+    for (var i = 0; i < cards.length; i += 1) { if (cards[i].key === key) { return cards[i]; } }
+    return null;
+  }
+  function primaryTab(card) {
+    var rank = { permission: 0, working: 1, done: 2, idle: 3, unknown: 4, exited: 5 };
+    var best = null;
+    card.tabs.forEach(function (t) { if (!best || rank[t.state] < rank[best.state]) { best = t; } });
+    return best ? best.terminal : null;
+  }
+
+  function loadOutput(terminal) {
+    state.output[terminal] = { status: 'loading' };
+    render();
+    fetch('/api/tab?terminal=' + encodeURIComponent(terminal), { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (res) {
+        if (res.status === 429) { throw new Error('Too many reads; try again in a moment.'); }
+        if (res.status === 401) { throw new Error('Signed out: open the board link with its token again.'); }
+        return res.json();
+      })
+      .then(function (body) {
+        if (!body.ok) { throw new Error(body.error || 'Could not read the tab'); }
+        var lines = String(body.output || '').split('\n');
+        state.output[terminal] = { status: 'ready', text: lines.slice(-OUTPUT_LINES).join('\n') };
+        render();
+      })
+      .catch(function (error) {
+        state.output[terminal] = { status: 'error', message: error.message || String(error) };
+        render();
+      });
+  }
+
+  board.addEventListener('click', function (event) {
+    var target = event.target;
+    while (target && target !== board && !target.hasAttribute('data-card') && !target.hasAttribute('data-tab') && !target.hasAttribute('data-refresh')) {
+      target = target.parentNode;
+    }
+    if (!target || target === board) { return; }
+    if (target.hasAttribute('data-refresh')) { loadOutput(target.getAttribute('data-refresh')); return; }
+    if (target.hasAttribute('data-tab')) {
+      var key = target.getAttribute('data-for');
+      state.selected[key] = target.getAttribute('data-tab');
+      loadOutput(state.selected[key]);
+      return;
+    }
+    var cardKey = target.getAttribute('data-card');
+    state.open[cardKey] = !state.open[cardKey];
+    if (state.open[cardKey]) {
+      var card = findCard(cardKey);
+      var terminal = card && (state.selected[cardKey] || primaryTab(card));
+      if (terminal) { state.selected[cardKey] = terminal; loadOutput(terminal); return; }
+    }
+    render();
+  });
+
+  toggle.addEventListener('click', function () {
+    state.showHidden = !state.showHidden;
+    try { localStorage.setItem(STORE, state.showHidden ? '1' : '0'); } catch (e) {}
+    render();
+  });
+
+  setInterval(function () {
+    var spans = board.querySelectorAll('[data-since]');
+    for (var i = 0; i < spans.length; i += 1) {
+      var since = Number(spans[i].getAttribute('data-since'));
+      spans[i].textContent = spans[i].getAttribute('data-state-name') + ' ' + elapsed(serverNow() - since);
+    }
+  }, 1000);
+
+  var source = null;
+  function connect() {
+    if (source) { source.close(); }
+    source = new EventSource('/events');
+    source.addEventListener('board', function (event) {
+      var view = JSON.parse(event.data);
+      state.offset = view.now - Date.now();
+      state.view = view;
+      setConn('live');
+      render();
+    });
+    source.onerror = function () {
+      if (source.readyState === 2) {
+        fetch('/api/ping', { credentials: 'same-origin', cache: 'no-store' }).then(function (res) {
+          if (res.status === 401) { setConn('expired', 'signed out'); return; }
+          setConn('reconnecting');
+          setTimeout(connect, 5000);
+        }, function () { setConn('reconnecting'); setTimeout(connect, 5000); });
+      } else {
+        setConn('reconnecting');
+      }
+    };
+  }
+  connect();
+})();
+`

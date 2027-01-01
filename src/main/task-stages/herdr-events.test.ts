@@ -432,3 +432,26 @@ describe('TaskStagesLive event stream config', () => {
     expect(children[1]!.kill).toHaveBeenCalled()
   })
 })
+
+describe('TaskStagesLive phone board wiring', () => {
+  it('passes webBoard only while task-stages is on, forwards snapshots, stops on dispose', async () => {
+    const web = { sync: vi.fn(async () => {}), publish: vi.fn(), stop: vi.fn(async () => {}) }
+    const live = new TaskStagesLive({
+      requestPoll: () => {},
+      spawnEvents: () => new FakeChild(),
+      web: web as unknown as ConstructorParameters<typeof TaskStagesLive>[0]['web']
+    })
+    const on = normalizeTaskStagesConfig({ enabled: true, webBoard: { enabled: true } })
+    live.onConfig(on)
+    expect(web.sync).toHaveBeenLastCalledWith(on.webBoard)
+    live.onConfig({ ...on, enabled: false })
+    expect(web.sync).toHaveBeenLastCalledWith(null)
+    live.onConfig(null)
+    expect(web.sync).toHaveBeenLastCalledWith(null)
+    const snapshot = { enabled: true } as never
+    live.onSnapshot(snapshot)
+    expect(web.publish).toHaveBeenCalledWith(snapshot)
+    await live.dispose()
+    expect(web.stop).toHaveBeenCalled()
+  })
+})

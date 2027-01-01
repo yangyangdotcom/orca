@@ -11,12 +11,13 @@ import { ensureActiveOrcaProfile } from '../orca-profiles/profile-index-store'
 import { mainProcessState } from '../startup/main-process-state'
 import { TaskStagesService } from './task-stages-service'
 import { TaskStagesLive } from './task-stages-live'
+import { WebBoardController } from './web-board/web-board-controller'
 import { respondHerdrPermission, sendHerdrInput } from './herdr-input-actions'
 import { isHerdrPermissionDecision, parseSendHerdrInputArgs } from './herdr-input-commands'
 import { parseProjectClaudeAccountUpdate } from '../../shared/task-stages/task-stages-claude-account'
 import { setProjectClaudeAccountInProfile } from './task-stages-claude-account-file'
 import { parseCreateLinearIssueArgs } from '../../shared/task-stages/task-stages-linear-targets'
-import { taskStagesConfigPath } from './task-stages-config'
+import { loadTaskStagesConfig, taskStagesConfigPath } from './task-stages-config'
 import {
   createLinearIssueForTask,
   herdrTaskLookup,
@@ -41,13 +42,21 @@ function getService(): TaskStagesService {
   if (service) {
     return service
   }
-  // Borca live board: the Herdr event stream follows the service's config and dies with the app.
+  // Borca live board: the Herdr event stream and the phone board follow the service's config and
+  // end with the app (docs/borca-live-board.md).
+  const profileDir = activeProfileDirectory()
   const live = new TaskStagesLive({
     requestPoll: () => service?.requestLivePoll(),
-    log: (message) => console.warn(message)
+    log: (message) => console.warn(message),
+    web: new WebBoardController({
+      profileDir,
+      // The same read-only hc read path the desktop card uses.
+      readTab: (terminal) => getService().readHerdrTab(terminal),
+      log: (message) => console.warn(message)
+    })
   })
   const created = new TaskStagesService({
-    profileDir: activeProfileDirectory(),
+    profileDir,
     broadcast: (snapshot) => {
       broadcastToAllWindows(TASK_STAGES_CHANGED_CHANNEL, snapshot)
       live.onSnapshot(snapshot)
@@ -59,9 +68,20 @@ function getService(): TaskStagesService {
   service = created
   app.once('will-quit', () => {
     created.stop()
-    live.dispose()
+    void live.dispose()
   })
   return created
+}
+
+/**
+ * Borca: starts polling at launch when the phone board is on, so it works before (or without)
+ * the Workspace board being opened. Does nothing when task-stages or webBoard is off.
+ */
+export async function startTaskStagesInBackground(): Promise<void> {
+  const config = await loadTaskStagesConfig(activeProfileDirectory())
+  if (config.enabled && config.webBoard.enabled) {
+    getService().start()
+  }
 }
 
 const isShortString = (value: unknown, max = MAX_KEY_LENGTH): value is string =>

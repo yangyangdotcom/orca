@@ -21,6 +21,11 @@ import {
   DEFAULT_HC_READ_LINES,
   DEFAULT_HERDR_APP_COMMAND
 } from './herdr-commands'
+import {
+  DEFAULT_WEB_BOARD_CONFIG,
+  normalizeWebBoardConfig,
+  type TaskStagesWebBoardConfig
+} from './web-board/web-board-config'
 
 export const TASK_STAGES_CONFIG_FILE = 'task-stages.json'
 
@@ -76,6 +81,8 @@ export type TaskStagesConfig = {
   projectClaudeAccount: Record<string, string>
   /** Display-only Workspace board options, e.g. { hideFinishedAfterHours: 24 }. */
   board: TaskStagesBoardOptions
+  /** Read-only phone board over Tailscale; off by default (docs/borca-live-board.md). */
+  webBoard: TaskStagesWebBoardConfig
 }
 
 export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
@@ -118,7 +125,8 @@ export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
   git: { enabled: true, repoPaths: {} },
   claudeAccounts: {},
   projectClaudeAccount: {},
-  board: { hideFinishedAfterHours: DEFAULT_HIDE_FINISHED_AFTER_HOURS }
+  board: { hideFinishedAfterHours: DEFAULT_HIDE_FINISHED_AFTER_HOURS },
+  webBoard: DEFAULT_WEB_BOARD_CONFIG
 }
 
 type Raw = Record<string, unknown>
@@ -254,7 +262,8 @@ export function normalizeTaskStagesConfig(rawValue: unknown): TaskStagesConfig {
     git: normalizeGit(raw.git),
     claudeAccounts: parseClaudeAccounts(raw.claudeAccounts),
     projectClaudeAccount: parseProjectClaudeAccount(raw.projectClaudeAccount),
-    board: normalizeBoard(raw.board)
+    board: normalizeBoard(raw.board),
+    webBoard: normalizeWebBoardConfig(raw.webBoard)
   }
 }
 

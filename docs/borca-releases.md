@@ -10,6 +10,8 @@ Borca updates only from GitHub Releases on `yangyangdotcom/orca` (never `stablya
 
 How the app updates: Windows installs in-app from `latest.yml` (generic feed on `.../releases/latest/download`, no signature check because `app-update.yml` carries no `publisherName`). macOS reads `latest-mac.yml` from the same feed. At the first update decision the app runs `/usr/bin/codesign -dv` once on its own bundle. If the bundle is signed with **Developer ID Application, team `92R85X8ATX`** (not adhoc), it downloads the `.zip` and installs in-app through Squirrel.Mac, exactly like Windows; the automatic-update setting decides whether that happens on its own. Otherwise (unsigned, adhoc, another team, a dev build, or a failed probe) it only reports the update, and the Download button opens `https://github.com/yangyangdotcom/orca/releases/latest` to install the `.dmg` by hand. `pnpm build:mac:signed` stamps the plain package version (`ORCA_LOCAL_BUILD_VERSION`), not `-local.<timestamp>`, which would sort above `-borca.N`. A release with no `latest-mac.yml` makes Mac checks fail until the signed Mac assets are uploaded to it.
 
+Live board and phone board (Herdr events, live card progress, the read-only Tailscale phone board, and how to turn them on and off): see [borca-live-board.md](borca-live-board.md).
+
 ## Signed macOS builds
 
 Do this on the MacBook, which has `Developer ID Application: Benjamin Ci Young Tan (92R85X8ATX)` in the login keychain and a notarytool profile named `borca`. To create the profile once: `xcrun notarytool store-credentials borca --apple-id <apple id> --team-id 92R85X8ATX` (it asks for an app-specific password).
