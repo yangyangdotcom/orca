@@ -11,6 +11,7 @@ import type {
 import { actorOf } from '#shared/task-stages/task-store/task-store-types'
 import { grantClaudeWorkspaceTrust } from '../../claude/configuration/claude-folder-trust-file'
 import type { SessionStartPlan } from './borca-session-start'
+import type { SessionStorePort } from './borca-session-types'
 
 /**
  * `session start --trust-folder` (docs/borca-rollout.md, "Trust prompt"): pre-trusts exactly the
@@ -82,4 +83,24 @@ export async function preTrustFolder(
         record,
         warning: `--trust-folder did not take (${outcome}); Claude may show its trust prompt, which Ben answers`
       }
+}
+
+/** Writes the trust entry and saves it on the session record, so it shows in the task's events. */
+export async function recordFolderTrust(
+  deps: { write: FolderTrustWriter; log: (message: string) => void },
+  args: {
+    identity: StoreIdentity
+    store: Pick<SessionStorePort, 'patchSession'>
+    plan: SessionStartPlan
+    sessionId: string
+    now: number
+  }
+): Promise<{ warning?: string }> {
+  const { identity, store, plan, sessionId } = args
+  const { record, warning } = await preTrustFolder(deps.write, identity, plan, args.now)
+  await store
+    .patchSession(plan.project, identity, sessionId, { folderTrust: record })
+    .catch((error: unknown) => deps.log(`trust record not saved: ${errorMessage(error)}`))
+  deps.log(`${sessionId}: --trust-folder ${record.folder} in ${record.account}: ${record.outcome}`)
+  return warning ? { warning } : {}
 }

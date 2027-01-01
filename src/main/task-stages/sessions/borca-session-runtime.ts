@@ -14,7 +14,6 @@ import {
   type StoreIdentity,
   type StoreTask
 } from '#shared/task-stages/task-store/task-store-types'
-import type { TaskStore } from '../task-store/task-store'
 import {
   backendForBot,
   parseBorcaSessionBackend,
@@ -23,10 +22,10 @@ import {
 import { BorcaSessionTracker, type Track } from './borca-session-tracker'
 import {
   DEFAULT_FS,
-  KEY,
+  localSessionMachine,
+  runsElsewhere,
+  wrongMachine,
   MAX_WAIT_SLICE_MS,
-  ROLE,
-  SCREEN_LINES,
   invalid,
   createFailure,
   refused,
@@ -35,9 +34,15 @@ import {
 } from './borca-session-errors'
 import { BorcaSendGuard } from './borca-send-guard'
 import { planSessionStart, type SessionStartPlan } from './borca-session-start'
-import type { SessionRuntimeDeps, SessionView, StartSessionInput } from './borca-session-types'
+import type {
+  SessionRuntimeDeps,
+  SessionStorePort,
+  SessionView,
+  StartSessionInput
+} from './borca-session-types'
 import { blockedField, sessionView, type BlockedField } from './borca-session-view'
-import { DEFAULT_TRUST_WRITER, preTrustFolder } from './borca-session-trust'
+import { DEFAULT_TRUST_WRITER, recordFolderTrust } from './borca-session-trust'
+import { checkStartInput, deliveryObserved } from './borca-session-checks'
 import {
   DEFAULT_ACCOUNT_PROBE,
   SESSION_ENV_TO_DELETE,
@@ -83,7 +88,7 @@ export class BorcaSessionRuntime {
     this.deps.log?.(`borca-sessions: ${message}`)
   }
 
-  private requireStore(): TaskStore {
+  private requireStore(): SessionStorePort {
     const config = this.deps.config()
     if (!config.enabled || !config.sessions.enabled) {
       throw unavailable('Borca sessions are off (task-stages.json sessions.enabled)')
@@ -98,6 +103,11 @@ export class BorcaSessionRuntime {
   /** Live state of a session for the board; null when this process does not track it. */
   live(sessionId: string): StoreSessionLive | null {
     return this.tracker.live(sessionId)
+  }
+
+  /** This process's sessions and their live state (a satellite reports them to the central store). */
+  trackedLive(): { id: string; project: string; live: StoreSessionLive }[] {
+    return this.tracker.tracked()
   }
 
   /** Re-attaches to the open sessions of the store (after launch or a config reload). */
@@ -150,25 +160,12 @@ export class BorcaSessionRuntime {
     input: StartSessionInput
   ): Promise<{ session: SessionView; reused: boolean; warning?: string }> {
     const store = this.requireStore()
-    if (!KEY.test(input.key)) {
-      throw invalid('key must be 1–128 letters, digits or ._:@- (start with a letter or digit)')
-    }
-    if (!ROLE.test(input.role)) {
-      throw invalid('role must be lower-case letters, digits or -, e.g. client, server, review')
-    }
-    if (input.prompt !== null && input.prompt.length > STORE_LIMITS.sendText) {
-      throw new TaskStoreError(
-        'too-large',
-        `the prompt is longer than ${STORE_LIMITS.sendText} characters`
-      )
-    }
-    const task = store.get(identity, taskId)
+    checkStartInput(input)
+    const task = await store.get(identity, taskId)
     // A retry with a known key answers from the record, before any other check can differ.
-    const previous = store
-      .listSessions(identity, { task: task.id })
-      .find((f) => f.session.key === input.key)
+    const previous = (task.sessions ?? []).find((s) => s.key === input.key)
     if (previous) {
-      return { session: this.view(previous.project, previous), reused: true }
+      return { session: this.view(task.project, { task, session: previous }), reused: true }
     }
     const plan = await planSessionStart(
       {
@@ -192,7 +189,7 @@ export class BorcaSessionRuntime {
 
   private async startReserved(
     identity: StoreIdentity,
-    store: TaskStore,
+    store: SessionStorePort,
     task: StoreTask,
     input: StartSessionInput,
     plan: SessionStartPlan
@@ -220,7 +217,10 @@ export class BorcaSessionRuntime {
     return this.lock(session.id, async () => {
       // Before the terminal: Claude reads folder trust when it starts.
       const trust = input.trustFolder
-        ? await this.trustFolder(identity, store, plan, session.id)
+        ? await recordFolderTrust(
+            { write: this.deps.trustFolder ?? DEFAULT_TRUST_WRITER, log: (m) => this.log(m) },
+            { identity, store, plan, sessionId: session.id, now: this.now() }
+          )
         : {}
       let created
       try {
@@ -253,10 +253,15 @@ export class BorcaSessionRuntime {
       let warning: string | undefined = trust.warning
       let saved: FoundSession = { task: reserved.task, session }
       try {
-        saved = await store.patchSession(project, null, session.id, {
+        const patched = await store.patchSession(project, null, session.id, {
           terminal: created.handle,
           status: 'running'
         })
+        saved = patched
+        if (patched.queued) {
+          // Satellite: the terminal runs; its record reaches the central store when it is back.
+          warning = `${warning ? `${warning}; ` : ''}the central store did not get the terminal of ${session.id} yet; it is queued and sent when the desktop is reachable (do not start again)`
+        }
       } catch (error) {
         // The terminal runs; do not start another one. The handle is returned for the bot/Ben.
         warning = `${warning ? `${warning}; ` : ''}terminal ${created.handle} started but could not be recorded (${errorMessage(error)}); do not retry, tell Ben`
@@ -282,26 +287,21 @@ export class BorcaSessionRuntime {
     })
   }
 
-  /** `--trust-folder`: Orca's trust writer for the cwd, recorded on the session (its event). */
-  private async trustFolder(
-    identity: StoreIdentity,
-    store: TaskStore,
-    plan: SessionStartPlan,
-    sessionId: string
-  ): Promise<{ warning?: string }> {
-    const write = this.deps.trustFolder ?? DEFAULT_TRUST_WRITER
-    const { record, warning } = await preTrustFolder(write, identity, plan, this.now())
-    await store
-      .patchSession(plan.project, identity, sessionId, { folderTrust: record })
-      .catch((error: unknown) => this.log(`trust record not saved: ${errorMessage(error)}`))
-    this.log(
-      `${sessionId}: --trust-folder ${record.folder} in ${record.account}: ${record.outcome}`
+  private view(project: string, found: FoundSession): SessionView {
+    const id = found.session.id
+    const elsewhere = runsElsewhere(this.deps.config(), found.session)
+    return sessionView(
+      project,
+      found,
+      this.live(id) ?? (elsewhere ? (this.deps.remoteLive?.(id) ?? null) : null)
     )
-    return warning ? { warning } : {}
   }
 
-  private view(project: string, found: FoundSession): SessionView {
-    return sessionView(project, found, this.live(found.session.id))
+  /** read/send/wait/close act on this machine's terminals only (docs/borca-rollout.md). */
+  private requireHere(found: FoundSession): void {
+    if (runsElsewhere(this.deps.config(), found.session)) {
+      throw wrongMachine(found.session)
+    }
   }
 
   list(
@@ -330,10 +330,15 @@ export class BorcaSessionRuntime {
 
   private liveTrack(
     identity: StoreIdentity,
-    sessionId: string
+    sessionId: string,
+    /** Ben may record a remote session closed (its terminal is not touched). */
+    allowElsewhere = false
   ): { found: FoundSession & { project: string }; track: Track | null } {
     const store = this.requireStore()
     const found = store.getSession(identity, sessionId)
+    if (!(allowElsewhere && identity.kind === 'admin')) {
+      this.requireHere(found)
+    }
     const track = this.tracker.find(found.session.id) ?? null
     return { found, track }
   }
@@ -437,18 +442,7 @@ export class BorcaSessionRuntime {
               state: track.live.state
             })
       }
-      // Read once after sending: did Claude pick it up (a new state, or the text on screen)?
-      const probe = text.trim().split('\n')[0]!.slice(0, 40)
-      let delivered = false
-      try {
-        const after = await port.readScreen(track.handle, SCREEN_LINES)
-        const rowAfter = track.paneKey ? port.agentRow(track.paneKey) : null
-        delivered =
-          (rowAfter !== null && rowAfter.stateStartedAt > (row?.stateStartedAt ?? 0)) ||
-          (probe !== '' && after.text.includes(probe))
-      } catch {
-        delivered = false
-      }
+      const delivered = await deliveryObserved(port, track, text, row)
       await this.tracker.refresh(track)
       return { session: track.sessionId, sent: true as const, delivered, state: track.live.state }
     })
@@ -500,7 +494,7 @@ export class BorcaSessionRuntime {
   /** Closes the terminal only when the session is idle (or Claude already exited). */
   async close(identity: StoreIdentity, sessionId: string): Promise<{ session: SessionView }> {
     const store = this.requireStore()
-    const { found, track } = this.liveTrack(identity, sessionId)
+    const { found, track } = this.liveTrack(identity, sessionId, true)
     if (found.session.status === 'closed' || found.session.status === 'failed') {
       throw new TaskStoreError(
         'invalid-state',
@@ -508,6 +502,14 @@ export class BorcaSessionRuntime {
       )
     }
     const closedAt = (): string => new Date(this.now()).toISOString()
+    if (runsElsewhere(this.deps.config(), found.session)) {
+      const saved = await store.patchSession(found.project, identity, found.session.id, {
+        status: 'closed',
+        closedAt: closedAt(),
+        closeReason: `closed by ${actorOf(identity)} on ${localSessionMachine(this.deps.config()) ?? 'this machine'} (it ran on ${found.session.machine}; its terminal was not touched)`
+      })
+      return { session: this.view(found.project, saved) }
+    }
     if (!track) {
       // Nothing live to close (e.g. the terminal vanished in a restart): record it closed.
       const saved = await store.patchSession(found.project, identity, found.session.id, {
@@ -544,6 +546,10 @@ export class BorcaSessionRuntime {
 
   /** Desktop Jump: reveal the session's Orca terminal. */
   async focus(identity: StoreIdentity, sessionId: string): Promise<boolean> {
+    const found = this.requireStore().getSession(identity, sessionId)
+    if (runsElsewhere(this.deps.config(), found.session)) {
+      return false
+    }
     const { track } = this.liveTrack(identity, sessionId)
     if (!track) {
       return false

@@ -62,8 +62,42 @@ describe('task store config', () => {
     ).toEqual({
       enabled: true,
       dir: null,
-      api: { enabled: true, port: 6791, tailscale: false }
+      api: { enabled: true, port: 6791, tailscale: false },
+      satellites: {},
+      central: null
     })
+  })
+
+  it('reads satellites (central) and central (satellite); bad entries are dropped', () => {
+    expect(
+      normalizeTaskStoreConfig({
+        enabled: true,
+        satellites: {
+          'Mac-Mini': { projects: ['zhy', 'Bad Project', 'zhy'] },
+          macbook: { projects: ['duricor', 'ditlo', 'whippets'] },
+          empty: { projects: [] }
+        },
+        central: { url: 'http://100.64.0.10:6791/', tokenFile: '/Users/x/.borca/m.token' }
+      })
+    ).toMatchObject({
+      satellites: {
+        'mac-mini': { projects: ['zhy'] },
+        macbook: { projects: ['duricor', 'ditlo', 'whippets'] }
+      },
+      central: {
+        url: 'http://100.64.0.10:6791',
+        tokenFile: '/Users/x/.borca/m.token',
+        pollSeconds: 5
+      }
+    })
+    for (const central of [
+      { url: 'http://100.64.0.10', tokenFile: '/a/b' },
+      { url: 'http://100.64.0.10:6791/v1', tokenFile: '/a/b' },
+      { url: 'ftp://100.64.0.10:6791', tokenFile: '/a/b' },
+      { url: 'http://100.64.0.10:6791', tokenFile: 'relative.token' }
+    ]) {
+      expect(normalizeTaskStoreConfig({ enabled: true, central }).central).toBeNull()
+    }
   })
 
   it('gives the controller nothing while task-stages itself is off', () => {

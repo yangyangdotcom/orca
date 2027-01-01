@@ -79,3 +79,48 @@ export function identityForToken(table: TokenTable, token: string | null): Store
   }
   return table.get(tokenDigest(token)) ?? null
 }
+
+// ─── Satellite machines (docs/borca-rollout.md) ─────────────────────────────
+
+export const MACHINE_TOKENS_DIR = 'machines'
+
+/** What a satellite machine's token allows: its own session records, in its projects only. */
+export type MachineScope = { machine: string; projects: readonly string[] }
+
+/** Token digest → machine scope. A separate table: a machine token is never a bot or Ben. */
+export type MachineTokenTable = Map<string, MachineScope>
+
+export function machineTokenPath(root: string, machine: string): string {
+  return join(root, TOKENS_DIR, MACHINE_TOKENS_DIR, `${machine}.token`)
+}
+
+/**
+ * Ensures <store>/tokens/machines/<machine>.token for each configured satellite. Ben copies the
+ * file to that machine (outside any repo) and names it in its taskStore.central.tokenFile.
+ */
+export async function loadMachineTokens(
+  root: string,
+  satellites: Readonly<Record<string, { projects: readonly string[] }>>
+): Promise<MachineTokenTable> {
+  const table: MachineTokenTable = new Map()
+  const entries = Object.entries(satellites)
+  if (entries.length === 0) {
+    return table
+  }
+  await mkdir(join(root, TOKENS_DIR, MACHINE_TOKENS_DIR), { recursive: true, mode: 0o700 })
+  for (const [machine, { projects }] of entries) {
+    const token = await loadOrCreate(machineTokenPath(root, machine))
+    table.set(tokenDigest(token), { machine, projects: [...projects] })
+  }
+  return table
+}
+
+export function machineForToken(
+  table: MachineTokenTable,
+  token: string | null
+): MachineScope | null {
+  if (!token || !TOKEN_SHAPE.test(token)) {
+    return null
+  }
+  return table.get(tokenDigest(token)) ?? null
+}

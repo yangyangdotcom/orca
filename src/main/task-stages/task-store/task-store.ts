@@ -410,11 +410,12 @@ export class TaskStore {
     project: string,
     identity: StoreIdentity | null,
     sessionId: string,
-    patch: SessionPatch
+    patch: SessionPatch,
+    systemActor?: string
   ): Promise<{ task: StoreTask; session: StoreSession }> {
     let session: StoreSession | null = null
     const m = await this.write(project, (s, now) => {
-      const r = patchStoreSession(s, identity, sessionId, patch, now)
+      const r = patchStoreSession(s, identity, sessionId, patch, now, systemActor)
       session = r.session
       return r
     })
@@ -453,6 +454,24 @@ export class TaskStore {
       }
       for (const found of listStoreSessions(p.state, { kind: 'admin' }, { openOnly: true })) {
         out.push({ ...found, project })
+      }
+    }
+    return out
+  }
+
+  /**
+   * A read-only copy of these projects for a satellite's mirror (docs/borca-rollout.md): the
+   * registry and the tasks. Idempotency and import keys stay here (the satellite never writes).
+   */
+  mirrorOf(projects: readonly string[]): { registry: StoreRegistry; file: ProjectState['file'] }[] {
+    const out: { registry: StoreRegistry; file: ProjectState['file'] }[] = []
+    for (const id of projects) {
+      const p = this.projects.get(id)
+      if (p?.kind === 'ok') {
+        out.push({
+          registry: p.state.registry,
+          file: { ...p.state.file, idempotency: {}, imports: {} }
+        })
       }
     }
     return out

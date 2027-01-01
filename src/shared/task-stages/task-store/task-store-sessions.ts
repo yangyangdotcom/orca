@@ -201,7 +201,9 @@ export function patchStoreSession(
   identity: StoreIdentity | null,
   sessionId: string,
   patch: SessionPatch,
-  now: number
+  now: number,
+  /** Actor of a change Borca made itself; a satellite's changes are "borca@<machine>". */
+  systemActor: string = BORCA_SYSTEM_ACTOR
 ): Mutation & { session: StoreSession } {
   const found = identity
     ? requireVisibleSession(state, identity, sessionId)
@@ -230,7 +232,7 @@ export function patchStoreSession(
   }
   // Borca's own changes are recorded under the "admin" identity's rules but the "borca" actor.
   const m = commit(state, identity ?? { kind: 'admin' }, type, [{ task: next, detail }], at)
-  const events = identity ? m.events : m.events.map((e) => ({ ...e, actor: BORCA_SYSTEM_ACTOR }))
+  const events = identity ? m.events : m.events.map((e) => ({ ...e, actor: systemActor }))
   return { ...m, events, session: updated }
 }
 

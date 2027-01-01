@@ -7,7 +7,7 @@ import {
 import type { StoreSessionLive } from '#shared/task-stages/task-store/task-store-board'
 import type { StoreSession } from '#shared/task-stages/task-store/task-store-types'
 import type { PortRow } from './borca-terminal-port'
-import { PENDING_SEND_MS, SCREEN_LINES } from './borca-session-errors'
+import { PENDING_SEND_MS, SCREEN_LINES, runsElsewhere } from './borca-session-errors'
 import { pingNotification, pingReasonFor } from './borca-session-ping-rules'
 import type { SessionRuntimeDeps } from './borca-session-types'
 
@@ -71,6 +71,15 @@ export class BorcaSessionTracker {
       const timer = setTimeout(done, ms)
       this.waiters.add(done)
     })
+  }
+
+  /** Every session this process tracks, with its live state (a satellite reports these). */
+  tracked(): { id: string; project: string; live: StoreSessionLive }[] {
+    return [...this.tracks.values()].map((t) => ({
+      id: t.sessionId,
+      project: t.project,
+      live: t.live
+    }))
   }
 
   /** Live state of a session for the board; null when this process does not track it. */
@@ -343,6 +352,10 @@ export class BorcaSessionTracker {
     }
     for (const found of store.allOpenSessions()) {
       const { session, project } = found
+      if (runsElsewhere(config, session)) {
+        // Another machine's Borca owns it: never tracked, failed or closed from here.
+        continue
+      }
       if (!session.terminal) {
         const age = this.now() - Date.parse(session.startedAt)
         if (!this.startInFlight(session.id) && age > 120_000) {

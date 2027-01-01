@@ -96,7 +96,10 @@ function getService(): TaskStagesService {
       }
     },
     sessions: () => sessions.active(),
-    sessionLive: (id) => sessions.runtime.live(id)
+    sessionLive: (id) => sessions.runtime.live(id),
+    // Satellite (docs/borca-rollout.md): report this machine's sessions, re-attach after a sync.
+    localLive: () => sessions.runtime.trackedLive(),
+    onSatelliteSynced: () => void sessions.runtime.sync()
   })
   borcaSessions = sessions
   borcaStore = taskStore

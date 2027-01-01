@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { errorMessage } from '#shared/errors/error-message'
 import { asPlainRecord } from '#shared/validation/plain-record'
+import { neverReachedBorca } from '#shared/task-stages/task-store/task-api-transport'
 
 /**
  * How `orca borca-task` finds Borca's task API and its token (docs/borca-task-store.md, "CLI").
@@ -47,7 +48,15 @@ export const EXIT = {
    * session start/send/close: the request may have taken effect (timeout, dropped connection,
    * unreadable success reply, or a terminal that failed mid-start). Never fall back to Herdr.
    */
-  outcomeUnknown: 10
+  outcomeUnknown: 10,
+  /**
+   * Satellite (docs/borca-rollout.md): this machine's Borca runs but cannot reach the central
+   * store on the desktop. The message says whether anything may have been recorded; a session
+   * start gives it only before any terminal started here.
+   */
+  centralUnreachable: 11,
+  /** Session commands: the session's terminal runs on another machine; run it there. */
+  wrongMachine: 12
 } as const
 
 export function exitCodeOfApiError(code: string): number {
@@ -74,6 +83,10 @@ export function exitCodeOfApiError(code: string): number {
       return EXIT.timeout
     case 'outcome-unknown':
       return EXIT.outcomeUnknown
+    case 'central-unreachable':
+      return EXIT.centralUnreachable
+    case 'wrong-machine':
+      return EXIT.wrongMachine
     default:
       return EXIT.error
   }
@@ -188,54 +201,7 @@ export function resolveTaskApiTarget(
   return { url: (url ?? DEFAULT_TASK_API_URL).replace(/\/+$/, ''), token, as }
 }
 
-/**
- * Errors that prove the request never reached Borca: no connection was made. Anything else
- * (timeout, reset, socket closed) may come after Borca received and acted on the request.
- */
-const NEVER_CONNECTED = new Set([
-  'ECONNREFUSED',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'ENETUNREACH',
-  'EHOSTUNREACH',
-  'EADDRNOTAVAIL',
-  'UND_ERR_CONNECT_TIMEOUT',
-  'ERR_INVALID_URL'
-])
-
-function errorCodes(error: unknown, depth = 0): string[] {
-  if (depth > 3 || !error || typeof error !== 'object') {
-    return []
-  }
-  const out: string[] = []
-  const code = 'code' in error ? error.code : undefined
-  if (typeof code === 'string') {
-    out.push(code)
-  }
-  if (error instanceof Error) {
-    out.push(...(error.message.match(/\b(?:E[A-Z]{3,}|UND_ERR_[A-Z_]+|ERR_[A-Z_]+)\b/g) ?? []))
-  }
-  if ('cause' in error) {
-    out.push(...errorCodes(error.cause, depth + 1))
-  }
-  if ('errors' in error && Array.isArray(error.errors)) {
-    for (const inner of error.errors) {
-      out.push(...errorCodes(inner, depth + 1))
-    }
-  }
-  return out
-}
-
-/** True only when the fetch failed before any connection to Borca existed. */
-export function neverReachedBorca(error: unknown): boolean {
-  const name = error && typeof error === 'object' && 'name' in error ? error.name : ''
-  if (name === 'TimeoutError' || name === 'AbortError') {
-    return false
-  }
-  // Every code found must be a "never connected" one; an unknown or missing code counts as maybe sent.
-  const codes = errorCodes(error)
-  return codes.length > 0 && codes.every((code) => NEVER_CONNECTED.has(code))
-}
+export { neverReachedBorca } from '#shared/task-stages/task-store/task-api-transport'
 
 /** A session request that changes something, so an unknown outcome must not mean "use Herdr". */
 export type SessionWrite =

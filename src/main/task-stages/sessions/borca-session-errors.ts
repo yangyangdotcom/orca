@@ -127,3 +127,33 @@ export function refused(
     state
   })
 }
+
+/** This Borca's machine name for sessions: sessions.machine, else bots.localMachine / host name. */
+export function localSessionMachine(config: {
+  sessions: { machine: string | null }
+  localMachine: string | null
+}): string | null {
+  return config.sessions.machine ?? config.localMachine
+}
+
+/**
+ * The session's terminal runs on another machine (a satellite's session seen on the central
+ * store, or the other way round). Unknown local machine = treat every session as local, as before.
+ */
+export function runsElsewhere(
+  config: Parameters<typeof localSessionMachine>[0],
+  session: { machine: string }
+): boolean {
+  const local = localSessionMachine(config)
+  return Boolean(local && session.machine && session.machine.toLowerCase() !== local)
+}
+
+/** read/send/wait/close on a session whose terminal another machine's Borca owns. */
+export function wrongMachine(session: { id: string; machine: string }): TaskStoreError {
+  return new TaskStoreError(
+    'wrong-machine',
+    `session ${session.id} runs on ${session.machine}; nothing was done here. Run the same ` +
+      `\`orca borca-task session …\` command on ${session.machine} (its Borca owns the terminal).`,
+    { machine: session.machine, session: session.id }
+  )
+}

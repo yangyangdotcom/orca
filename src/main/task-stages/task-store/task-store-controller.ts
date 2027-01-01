@@ -14,7 +14,17 @@ import { TaskStore } from './task-store'
 import { TaskStoreApiServer } from './task-store-api-server'
 import type { TaskStoreConfig } from './task-store-config'
 import { writeJsonAtomic } from './task-store-files'
-import { loadTaskStoreTokens, type TokenTable } from './task-store-tokens'
+import {
+  loadMachineTokens,
+  loadTaskStoreTokens,
+  type MachineTokenTable,
+  type TokenTable
+} from './task-store-tokens'
+import type { StoreSessionLive } from '#shared/task-stages/task-store/task-store-board'
+import type { SessionStorePort } from '../sessions/borca-session-types'
+import { CentralMachineApi } from '../remote/central-machine-api'
+import { RemoteLiveBoard } from '../remote/remote-live'
+import { startSatellite, type Satellite } from '../remote/satellite-controller'
 
 /** Folder of the store inside Borca's profile unless taskStore.dir says otherwise. */
 export const TASK_STORE_DIR = 'borca-tasks'
@@ -33,11 +43,19 @@ export type TaskStoreControllerDeps = {
   sessions?: () => BorcaSessionRuntime | null
   /** Live state of Borca sessions for the board data. */
   sessionLive?: SessionLiveLookup
+  /** Satellite: this machine's tracked sessions, reported to the central store every poll. */
+  localLive?: () => { id: string; project: string; live: StoreSessionLive }[]
+  /** Satellite: the mirror changed (the session runtime re-attaches to this machine's sessions). */
+  onSatelliteSynced?: () => void
+  /** Tests: the satellite's HTTP client. */
+  fetch?: typeof fetch
 }
 
 export type TaskStoreSyncInput = {
   config: TaskStoreConfig | null
   bots: TaskStagesBots
+  /** This computer's machine name (sessions.machine, else bots.localMachine); a satellite needs it. */
+  machine?: string | null
   /** Read at import time: work-item links and the Herdr tabs currently on the board. */
   importOptions: () => LinearImportOptions
 }
@@ -48,6 +66,7 @@ type Running = {
   api: TaskStoreApiServer | null
   apiKey: string | null
   off: () => void
+  machineApi: CentralMachineApi
 }
 
 /**
@@ -57,12 +76,34 @@ type Running = {
  */
 export class TaskStoreController {
   private running: Running | null = null
+  private satellite: Satellite | null = null
   private queue: Promise<void> = Promise.resolve()
   private tokens: TokenTable = new Map()
+  private machineTokens: MachineTokenTable = new Map()
+  private satellites = 0
+  /** Central: live states the satellites report for their sessions. */
+  readonly remoteLive: RemoteLiveBoard
   private importOptions: () => LinearImportOptions = () => ({})
   private lastLog = ''
 
-  constructor(private readonly deps: TaskStoreControllerDeps) {}
+  constructor(private readonly deps: TaskStoreControllerDeps) {
+    this.remoteLive = new RemoteLiveBoard(deps.now)
+  }
+
+  /** Any session's live state here: this process's tracker, then a satellite's report. */
+  private liveOf(id: string): StoreSessionLive | null {
+    return this.deps.sessionLive?.(id) ?? this.remoteLive.live(id)
+  }
+
+  /** Where the session runtime keeps records: the store, or a satellite's link to the central one. */
+  get sessionStore(): SessionStorePort | null {
+    return this.running?.store ?? this.satellite?.store ?? null
+  }
+
+  /** Live state of a session another machine runs (central: its report; satellite: the mirror). */
+  remoteLiveOf(id: string): StoreSessionLive | null {
+    return this.running ? this.remoteLive.live(id) : (this.satellite?.link.mirroredLive(id) ?? null)
+  }
 
   private logOnce(message: string): void {
     if (message !== this.lastLog) {
@@ -73,7 +114,14 @@ export class TaskStoreController {
 
   /** Board data while the store is open; undefined while it is off (the board then ignores it). */
   boardData(): StoreBoardData | undefined {
-    return this.running?.store.boardData(this.deps.sessionLive)
+    if (this.satellite) {
+      return this.satellite.link.boardData((id) => this.deps.sessionLive?.(id) ?? null)
+    }
+    if (!this.running) {
+      return undefined
+    }
+    const data = this.running.store.boardData((id) => this.liveOf(id))
+    return this.satellites > 0 ? { ...data, machines: this.remoteLive.machines() } : data
   }
 
   /** The open store, for tests and the in-process CLI-free import path. */
@@ -98,8 +146,17 @@ export class TaskStoreController {
       if (this.running) {
         await this.close('task store closed (taskStore.enabled is off)')
       }
+      await this.stopSatellite('central link closed (taskStore.enabled is off)')
       return
     }
+    if (config.central) {
+      if (this.running) {
+        await this.close('task store closed (this Borca is now a satellite: taskStore.central)')
+      }
+      await this.applySatellite(input!, config)
+      return
+    }
+    await this.stopSatellite('central link closed (taskStore.central removed)')
     this.importOptions = input!.importOptions
     const root = this.rootOf(config)
     const projects = input!.bots.projects.map((p) => p.id).join(',')
@@ -118,7 +175,14 @@ export class TaskStoreController {
       })
       await store.open()
       const off = store.onChange(() => this.deps.onChange())
-      this.running = { key, store, api: null, apiKey: null, off }
+      const machineApi = new CentralMachineApi({
+        store,
+        machines: () => this.machineTokens,
+        remoteLive: this.remoteLive,
+        liveOf: (id) => this.liveOf(id),
+        ...(this.deps.now ? { now: this.deps.now } : {})
+      })
+      this.running = { key, store, api: null, apiKey: null, off, machineApi }
       this.deps.log(`task-store: open at ${root}`)
       this.deps.onChange()
     }
@@ -127,6 +191,12 @@ export class TaskStoreController {
       this.tokens = await loadTaskStoreTokens(root, running.store.registries())
     } catch (error) {
       this.logOnce(`task-store: tokens not readable: ${String(error)}`)
+    }
+    try {
+      this.machineTokens = await loadMachineTokens(root, config.satellites)
+      this.satellites = this.machineTokens.size
+    } catch (error) {
+      this.logOnce(`task-store: machine tokens not readable: ${String(error)}`)
     }
     await this.syncApi(running, config, root)
   }
@@ -169,6 +239,7 @@ export class TaskStoreController {
       store: running.store,
       tokens: () => this.tokens,
       importOptions: () => this.importOptions(),
+      machineApi: () => (this.machineTokens.size > 0 ? running.machineApi : null),
       ...(this.deps.sessions ? { sessions: this.deps.sessions } : {})
     })
     try {
@@ -202,6 +273,55 @@ export class TaskStoreController {
     }
     this.deps.log(`task-store: ${message}`)
     this.deps.onChange()
+  }
+
+  private async applySatellite(input: TaskStoreSyncInput, config: TaskStoreConfig): Promise<void> {
+    const central = config.central!
+    const machine = input.machine ?? null
+    if (!machine) {
+      this.logOnce(
+        'task-store: a satellite needs its machine name (sessions.machine); central link not started'
+      )
+      await this.stopSatellite('central link closed (no machine name)')
+      return
+    }
+    const root = this.rootOf(config)
+    const key = `${root}|${central.url}|${central.tokenFile}|${central.pollSeconds}|${machine}|${config.api.enabled ? config.api.port : 'off'}`
+    if (this.satellite?.key === key) {
+      return
+    }
+    await this.stopSatellite('central link restarting')
+    this.satellite = await startSatellite({
+      key,
+      root,
+      machine,
+      central,
+      api: config.api,
+      sessions: this.deps.sessions ?? (() => null),
+      localLive: this.deps.localLive ?? (() => []),
+      onChange: () => this.deps.onChange(),
+      onSynced: () => this.deps.onSatelliteSynced?.(),
+      log: this.deps.log,
+      ...(this.deps.now ? { now: this.deps.now } : {}),
+      ...(this.deps.fetch ? { fetch: this.deps.fetch } : {})
+    })
+    this.deps.onChange()
+  }
+
+  private async stopSatellite(message: string): Promise<void> {
+    const satellite = this.satellite
+    this.satellite = null
+    if (!satellite) {
+      return
+    }
+    await satellite.stop()
+    this.deps.log(`task-store: ${message}`)
+    this.deps.onChange()
+  }
+
+  /** Satellite only: the link to the central store (tests, the desktop IPC). */
+  get centralLink() {
+    return this.satellite?.link ?? null
   }
 
   async stop(): Promise<void> {

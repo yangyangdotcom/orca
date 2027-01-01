@@ -47,7 +47,8 @@ Every write takes --if-revision <n> to refuse a stale update.
 Options: --json  --token-file <f>  --url <http://127.0.0.1:6791>  --store-dir <dir>
 Exit codes: 0 ok, 1 error, 2 invalid, 3 not found, 4 conflict, 5 auth, 6 Borca unavailable,
 7 session refused (not idle), 8 bot uses Herdr, 9 session wait timed out,
-10 session start/send/close outcome unknown (do not fall back to Herdr).
+10 session start/send/close outcome unknown (do not fall back to Herdr),
+11 the central store (desktop) is unreachable from this satellite, 12 session runs on another machine.
 `
 
 const VALUE_FLAGS = new Set([

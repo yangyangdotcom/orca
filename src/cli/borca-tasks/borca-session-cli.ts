@@ -23,7 +23,9 @@ Commands:
 
 Exit codes: 0 ok, 1 error, 2 invalid, 3 not found, 4 conflict, 5 auth/refused by policy,
 6 Borca unavailable (use Herdr), 7 refused: not idle (nothing typed), 8 this bot uses Herdr,
-9 wait timed out, 10 start/send/close outcome unknown (do NOT use Herdr; see the message).
+9 wait timed out, 10 start/send/close outcome unknown (do NOT use Herdr; see the message),
+11 central store unreachable from this satellite (see the message), 12 the session runs on another
+machine (run the command there).
 `
 
 export type SessionCall = (

@@ -216,6 +216,10 @@ export type StoreErrorCode =
   | 'use-herdr'
   /** A session start may have left a terminal behind; do not fall back to Herdr. */
   | 'outcome-unknown'
+  /** A satellite Borca could not reach the central store (docs/borca-rollout.md); CLI exit 11. */
+  | 'central-unreachable'
+  /** The session's terminal runs on another machine: run the command there; CLI exit 12. */
+  | 'wrong-machine'
 
 export class TaskStoreError extends Error {
   constructor(
@@ -245,7 +249,9 @@ export const STORE_ERROR_STATUS: Record<StoreErrorCode, number> = {
   unavailable: 503,
   refused: 409,
   'use-herdr': 409,
-  'outcome-unknown': 500
+  'outcome-unknown': 500,
+  'central-unreachable': 503,
+  'wrong-machine': 409
 }
 
 /** Size limits, in characters (UTF-16), checked before anything is written. */

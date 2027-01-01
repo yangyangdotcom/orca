@@ -19,14 +19,10 @@ import {
   type StoreTaskState
 } from '#shared/task-stages/task-store/task-store-types'
 import { asPlainRecord } from '#shared/validation/plain-record'
-import {
-  parseEmptyBody,
-  parseSendBody,
-  parseStartSessionBody,
-  parseWaitBody
-} from '#shared/task-stages/sessions/borca-session-input'
 import type { BorcaSessionRuntime } from '../sessions/borca-session-runtime'
 import type { TaskStore } from './task-store'
+import { sessionRoute } from './task-store-session-routes'
+import type { CentralMachineApi } from '../remote/central-machine-api'
 import { identityForToken, type TokenTable } from './task-store-tokens'
 
 /**
@@ -40,9 +36,6 @@ const MAX_BODY_BYTES = 1024 * 1024
 const MAX_IMPORT_BYTES = 32 * 1024 * 1024
 const TASK_PATH =
   /^\/v1\/tasks\/([A-Za-z0-9][A-Za-z0-9-]{0,40})(?:\/(close|cancel|reopen|links|unlink|events|sessions))?$/
-/** Borca-managed sessions (docs/borca-terminals-pilot.md): /v1/sessions/<task>-s<n>[/action]. */
-const SESSION_PATH =
-  /^\/v1\/sessions\/([A-Za-z][A-Za-z0-9]{1,9}-\d{1,7}-[sS]\d{1,4})(?:\/(read|send|wait|close))?$/
 
 export type TaskStoreApiDeps = {
   store: TaskStore
@@ -51,6 +44,8 @@ export type TaskStoreApiDeps = {
   importOptions?: () => LinearImportOptions
   /** Borca-managed sessions; absent or null = the session routes answer 503 with the Herdr hint. */
   sessions?: () => BorcaSessionRuntime | null
+  /** Satellite machines' routes (/v1/machine/…); null = no satellites configured. */
+  machineApi?: () => CentralMachineApi | null
 }
 
 type Reply = { status: number; body: unknown }
@@ -72,11 +67,11 @@ const WRITE_ROUTES: Record<string, WriteRoute | undefined> = {
   'POST unlink': (s, who, id, body) => s.unlink(who, id, parseUnlinkTabInput(body))
 }
 
-function isLoopback(address: string | undefined): boolean {
+export function isLoopback(address: string | undefined): boolean {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
 }
 
-function json(res: ServerResponse, status: number, body: unknown): void {
+export function json(res: ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body)
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -87,7 +82,7 @@ function json(res: ServerResponse, status: number, body: unknown): void {
   res.end(text)
 }
 
-function errorReply(error: unknown): Reply {
+export function errorReply(error: unknown): Reply {
   if (isTaskStoreError(error)) {
     return {
       status: STORE_ERROR_STATUS[error.code],
@@ -100,7 +95,7 @@ function errorReply(error: unknown): Reply {
   }
 }
 
-function bearer(req: IncomingMessage): string | null {
+export function bearer(req: IncomingMessage): string | null {
   const auth = req.headers.authorization
   if (typeof auth !== 'string' || !/^Bearer\s+/i.test(auth)) {
     return null
@@ -108,7 +103,7 @@ function bearer(req: IncomingMessage): string | null {
   return auth.replace(/^Bearer\s+/i, '').trim()
 }
 
-async function readBody(req: IncomingMessage, limit: number): Promise<unknown> {
+export async function readBody(req: IncomingMessage, limit: number): Promise<unknown> {
   const type = String(req.headers['content-type'] ?? '')
   if (!/^application\/json\b/i.test(type)) {
     throw new TaskStoreError('invalid', 'send the body as Content-Type: application/json')
@@ -144,93 +139,6 @@ export class TaskStoreApiServer {
   private servers: Server[] = []
 
   constructor(private readonly deps: TaskStoreApiDeps) {}
-
-  private runtime(): BorcaSessionRuntime {
-    const runtime = this.deps.sessions?.() ?? null
-    if (!runtime) {
-      throw new TaskStoreError(
-        'unavailable',
-        'Borca sessions are off (task-stages.json sessions.enabled). Nothing was started: use Herdr as today (herdr-app, hc) and link the tab with `orca borca-task link`.',
-        { backend: 'borca' }
-      )
-    }
-    return runtime
-  }
-
-  /** /v1/sessions…, /v1/backend: the same token and project scope as the task routes. */
-  private async sessionRoute(
-    req: IncomingMessage,
-    url: URL,
-    method: string,
-    path: string,
-    identity: StoreIdentity
-  ): Promise<Reply> {
-    if (path === '/v1/backend' && method === 'GET') {
-      const bot = url.searchParams.get('bot') ?? (identity.kind === 'bot' ? identity.bot : null)
-      if (!bot || !isStoreBotId(bot)) {
-        throw new TaskStoreError('invalid', 'pass bot=<bot id>')
-      }
-      if (identity.kind === 'bot' && !identity.lead && bot !== identity.bot) {
-        throw new TaskStoreError('forbidden', 'a bot can only ask about its own backend')
-      }
-      const runtime = this.deps.sessions?.() ?? null
-      const backend = runtime ? runtime.backendFor(identity, bot, null) : 'herdr'
-      return {
-        status: 200,
-        body: { ok: true, bot, backend, sessionsEnabled: runtime !== null }
-      }
-    }
-    const runtime = this.runtime()
-    if (path === '/v1/sessions' && method === 'GET') {
-      const task = url.searchParams.get('task')
-      const project = url.searchParams.get('project')
-      if (project && !isStoreProjectId(project)) {
-        throw new TaskStoreError('invalid', 'project must be a project id')
-      }
-      if (identity.kind === 'admin' && !task && !project) {
-        throw new TaskStoreError('invalid', 'pass project=<id> or task=<id> with the admin token')
-      }
-      const sessions = runtime.list(identity, {
-        ...(task ? { task } : {}),
-        ...(project ? { project } : {}),
-        all: url.searchParams.get('all') === '1'
-      })
-      return { status: 200, body: { ok: true, sessions } }
-    }
-    const match = SESSION_PATH.exec(path)
-    if (!match) {
-      throw new TaskStoreError('not-found', `no route ${method} ${path.slice(0, 80)}`)
-    }
-    const id = match[1]!
-    const action = match[2] ?? null
-    if (action === null && method === 'GET') {
-      return { status: 200, body: { ok: true, session: await runtime.get(identity, id) } }
-    }
-    if (action === 'read' && method === 'GET') {
-      const lines = Number(url.searchParams.get('lines') ?? '40')
-      if (!Number.isInteger(lines) || lines < 1 || lines > 500) {
-        throw new TaskStoreError('invalid', 'lines must be a whole number from 1 to 500')
-      }
-      return { status: 200, body: { ok: true, ...(await runtime.read(identity, id, lines)) } }
-    }
-    if (method !== 'POST') {
-      throw new TaskStoreError('not-found', `no route ${method} ${path.slice(0, 80)}`)
-    }
-    const raw = await readBody(req, MAX_BODY_BYTES)
-    if (action === 'send') {
-      const { text } = parseSendBody(raw)
-      return { status: 200, body: { ok: true, ...(await runtime.send(identity, id, text)) } }
-    }
-    if (action === 'wait') {
-      const { timeoutMs } = parseWaitBody(raw)
-      return { status: 200, body: { ok: true, ...(await runtime.wait(identity, id, timeoutMs)) } }
-    }
-    if (action === 'close') {
-      parseEmptyBody(raw)
-      return { status: 200, body: { ok: true, ...(await runtime.close(identity, id)) } }
-    }
-    throw new TaskStoreError('not-found', `no route ${method} ${path.slice(0, 80)}`)
-  }
 
   /** Listens on every host given (127.0.0.1, optionally the Tailscale IPv4); all or nothing. */
   async listen(hosts: readonly string[], port: number): Promise<{ host: string; port: number }[]> {
@@ -318,9 +226,17 @@ export class TaskStoreApiServer {
   private async route(req: IncomingMessage, host: string): Promise<Reply> {
     const url = new URL(req.url ?? '/', `http://${host}`)
     const method = req.method ?? 'GET'
+    const path = url.pathname.replace(/\/+$/, '') || '/'
+    if (path.startsWith('/v1/machine/')) {
+      // Satellite machines (docs/borca-rollout.md): their own token table, never a bot's or Ben's.
+      const machineApi = this.deps.machineApi?.() ?? null
+      if (!machineApi) {
+        throw new TaskStoreError('not-found', 'this Borca has no satellites (taskStore.satellites)')
+      }
+      return machineApi.handle(req, method, path, () => readBody(req, MAX_BODY_BYTES))
+    }
     const identity = this.authenticate(req)
     const store = this.deps.store
-    const path = url.pathname.replace(/\/+$/, '') || '/'
     if (path === '/v1/whoami' && method === 'GET') {
       return { status: 200, body: { ok: true, identity: whoami(identity) } }
     }
@@ -365,8 +281,13 @@ export class TaskStoreApiServer {
       )
       return { status: 200, body: { ok: true, report } }
     }
-    if (path === '/v1/sessions' || path.startsWith('/v1/sessions/') || path === '/v1/backend') {
-      return this.sessionRoute(req, url, method, path, identity)
+    const sessions = await sessionRoute(
+      () => this.deps.sessions?.() ?? null,
+      { url, method, path, identity },
+      () => readBody(req, MAX_BODY_BYTES)
+    )
+    if (sessions) {
+      return sessions
     }
     const match = TASK_PATH.exec(path)
     if (!match) {
@@ -377,21 +298,10 @@ export class TaskStoreApiServer {
     if (action === null && method === 'GET') {
       return { status: 200, body: { ok: true, task: store.get(identity, id) } }
     }
-    if (action === 'sessions' && method === 'POST') {
-      const input = parseStartSessionBody(await readBody(req, MAX_BODY_BYTES))
-      const result = await this.runtime().start(identity, id, input)
-      return { status: result.reused ? 200 : 201, body: { ok: true, ...result } }
-    }
-    if (action === 'sessions' && method === 'GET') {
-      return {
-        status: 200,
-        body: { ok: true, sessions: this.runtime().list(identity, { task: id, all: true }) }
-      }
-    }
     if (action === 'events' && method === 'GET') {
       return { status: 200, body: { ok: true, events: await store.events(identity, id) } }
     }
-    const write = action === 'sessions' ? undefined : WRITE_ROUTES[`${method} ${action ?? ''}`]
+    const write = WRITE_ROUTES[`${method} ${action ?? ''}`]
     if (!write) {
       throw new TaskStoreError('not-found', `no route ${method} ${path.slice(0, 80)}`)
     }

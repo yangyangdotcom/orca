@@ -30,7 +30,12 @@ export function taskStoreSyncInput(
         )
     }
   }
-  return { config: config.taskStore, bots, importOptions }
+  return {
+    config: config.taskStore,
+    bots,
+    importOptions,
+    machine: config.sessions.machine ?? bots.localMachine
+  }
 }
 
 /** The snapshot with the store's board data (or without it while the store is off). */

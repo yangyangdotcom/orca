@@ -141,7 +141,32 @@ export type StoreBoardProject = {
   history: StoreHistoryEntry[]
 }
 
-export type StoreBoardData = { projects: StoreBoardProject[] }
+/**
+ * A satellite's board shows a read-only mirror of the central store (docs/borca-rollout.md):
+ * where it comes from and how fresh it is. Desktop buttons that write are off on a mirror.
+ */
+export type StoreMirrorInfo = {
+  central: string
+  machine: string
+  /** Last successful refresh (epoch ms); null = never (the board shows the saved copy, if any). */
+  syncedAt: number | null
+  /** Set while the central store is unreachable: the data is as of `syncedAt`. */
+  staleSince: number | null
+  error: string | null
+  /** Session changes waiting to be sent to the central store. */
+  pending: number
+}
+
+/** The central store: when each satellite machine last reported (docs/borca-rollout.md). */
+export type StoreMachineSeen = { machine: string; lastSeenAt: number; sessions: number }
+
+export type StoreBoardData = {
+  projects: StoreBoardProject[]
+  /** Present on a satellite: the projects are a read-only mirror of the central store. */
+  mirror?: StoreMirrorInfo
+  /** Present on the central store with satellites: their last reports. */
+  machines?: StoreMachineSeen[]
+}
 
 const clip = (value: string | null | undefined, max: number): string | null =>
   value ? (value.length > max ? `${value.slice(0, max - 1)}…` : value) : null

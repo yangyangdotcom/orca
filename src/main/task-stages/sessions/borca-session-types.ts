@@ -3,13 +3,48 @@ import type { SessionAccount } from '#shared/task-stages/sessions/borca-session-
 import type { StoreSessionLive } from '#shared/task-stages/task-store/task-store-board'
 import type { StoreSession, StoreTask } from '#shared/task-stages/task-store/task-store-types'
 import type { TaskStagesConfig } from '../task-stages-config'
-import type { TaskStore } from '../task-store/task-store'
+import type {
+  FoundSession,
+  ReserveSessionInput,
+  SessionPatch
+} from '#shared/task-stages/task-store/task-store-sessions'
+import type { StoreIdentity, StoreRegistry } from '#shared/task-stages/task-store/task-store-types'
 import type { BorcaSessionsConfig } from './borca-sessions-config'
 import type { BorcaTerminalPort } from './borca-terminal-port'
 import type { AccountProbe } from './borca-session-account'
 import type { FolderTrustWriter } from './borca-session-trust'
 
 /** Shapes shared by the Borca session runtime, its start checks and the task API. */
+
+/**
+ * Where session records live: the task store itself (the central Borca, or a single host), or a
+ * satellite's link to the central store (docs/borca-rollout.md). TaskStore fits as it is.
+ */
+export type SessionStorePort = {
+  readonly root: string
+  get: (identity: StoreIdentity, taskId: string) => StoreTask | Promise<StoreTask>
+  reserveSession: (
+    identity: StoreIdentity,
+    taskId: string,
+    input: ReserveSessionInput
+  ) => Promise<{ task: StoreTask; session: StoreSession; reused: boolean }>
+  /** `queued`: a satellite could not reach the central store; the change is replayed later. */
+  patchSession: (
+    project: string,
+    identity: StoreIdentity | null,
+    sessionId: string,
+    patch: SessionPatch
+  ) => Promise<{ task: StoreTask; session: StoreSession; queued?: boolean }>
+  getSession: (identity: StoreIdentity, sessionId: string) => FoundSession & { project: string }
+  findSessionInProject: (project: string, sessionId: string) => FoundSession | null
+  listSessions: (
+    identity: StoreIdentity,
+    options?: { task?: string; openOnly?: boolean; project?: string }
+  ) => (FoundSession & { project: string })[]
+  allOpenSessions: () => (FoundSession & { project: string })[]
+  registryOf: (project: string) => StoreRegistry | null
+  registries: () => StoreRegistry[]
+}
 
 export type SessionRuntimeConfig = {
   /** task-stages itself is on. */
@@ -74,7 +109,9 @@ export type PingRequest = {
 }
 
 export type SessionRuntimeDeps = {
-  store: () => TaskStore | null
+  store: () => SessionStorePort | null
+  /** Live state of a session another machine runs, as reported to this host (central only). */
+  remoteLive?: (sessionId: string) => StoreSessionLive | null
   config: () => SessionRuntimeConfig
   port: () => BorcaTerminalPort
   /** A managed session finished a turn, needs input, errored or exited (pings are opt-in). */

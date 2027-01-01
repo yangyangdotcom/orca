@@ -42,14 +42,15 @@ export function createBorcaSessions(deps: {
   const port = deps.port ?? createOrcaTerminalPort(deps.orca)
   const runtimeConfig = (): SessionRuntimeConfig => current
   const outbox = new BorcaPingOutbox({
-    root: () => deps.taskStore().store?.root ?? null,
+    root: () => deps.taskStore().sessionStore?.root ?? null,
     config: () => runtimeConfig().sessions.pings,
-    registry: (project) => deps.taskStore().store?.registryOf(project) ?? null,
+    registry: (project) => deps.taskStore().sessionStore?.registryOf(project) ?? null,
     localMachine: () => runtimeConfig().sessions.machine ?? runtimeConfig().localMachine,
     log: deps.log
   })
   const runtime = new BorcaSessionRuntime({
-    store: () => deps.taskStore().store,
+    store: () => deps.taskStore().sessionStore,
+    remoteLive: (id) => deps.taskStore().remoteLiveOf(id),
     config: runtimeConfig,
     port: () => port,
     ping: (request) => void outbox.enqueue(request),
@@ -74,7 +75,7 @@ export function createBorcaSessions(deps: {
     onConfig: async (next) => {
       current = runtimeConfigOf(next)
       await runtime.sync()
-      const store = deps.taskStore().store
+      const store = deps.taskStore().sessionStore
       if (on() && store && runtimeConfig().sessions.pings.enabled) {
         await outbox.resume(store.registries().map((r) => r.project.id))
       }
