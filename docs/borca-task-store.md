@@ -15,15 +15,15 @@ In the active profile's `task-stages.json` (top-level `"enabled": true` is also 
 "taskStore": { "enabled": true }
 ```
 
-| Key                       | Default | Meaning                                                                                                                |
-| ------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `taskStore.enabled`       | `false` | Open the store and show its tasks on the boards.                                                                       |
-| `taskStore.dir`           | `null`  | Absolute folder for the store. Default `<profile>/borca-tasks`. Relative paths are ignored.                            |
-| `taskStore.api.enabled`   | `true`  | Run the bots' task API while the store is on.                                                                          |
-| `taskStore.api.port`      | `6791`  | TCP port, 1024–65535. Separate from the phone board (6790).                                                            |
-| `taskStore.api.tailscale` | `false` | Also listen on this machine's Tailscale IPv4 (100.64.0.0/10), for bots on other machines. Loopback is always included. |
-| `taskStore.satellites`    | `{}`    | Central store: machine → `{ "projects": [...] }` whose satellite Borca may use this store (docs/borca-rollout.md).     |
-| `taskStore.central`       | `null`  | Satellite: `{ "url", "tokenFile", "pollSeconds" }` of the central store; this Borca then keeps no store of its own.    |
+| Key                       | Default | Meaning                                                                                                                                                                        |
+| ------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `taskStore.enabled`       | `false` | Open the store and show its tasks on the boards.                                                                                                                               |
+| `taskStore.dir`           | `null`  | Absolute folder for the store. Default `<profile>/borca-tasks`. Relative paths are ignored.                                                                                    |
+| `taskStore.api.enabled`   | `true`  | Run the bots' task API while the store is on.                                                                                                                                  |
+| `taskStore.api.port`      | `6791`  | TCP port, 1024–65535. Separate from the phone board (6790).                                                                                                                    |
+| `taskStore.api.tailscale` | `false` | Also listen on this machine's Tailscale IPv4 (100.64.0.0/10), for bots on other machines. Loopback is always included.                                                         |
+| `taskStore.satellites`    | `{}`    | Central store: machine → `{ "projects": [...] }` whose satellite Borca may use this store (docs/borca-rollout.md).                                                             |
+| `taskStore.central`       | `null`  | Satellite: `{ "url", "tokenFile", "pollSeconds" }` of the central store; this Borca then keeps no store of its own. Present but invalid: nothing runs (docs/borca-rollout.md). |
 
 Changes apply on the next config reload (within `pollSeconds`). Borca starts the store a few seconds after launch when `task-stages.json` mentions `"taskStore"`, even if the Workspace board is never opened. The log shows `task-store: open at …` and `task-store: task API listening on http://127.0.0.1:6791`.
 

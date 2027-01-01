@@ -41,6 +41,12 @@ export type TaskStoreConfig = {
   satellites: Record<string, TaskStoreSatellite>
   /** Satellite only: where the central store is. null = this Borca is the store. */
   central: TaskStoreCentral | null
+  /**
+   * Set when "central" is present (not null) but invalid. The controller then fails closed: it
+   * opens neither a store of its own nor a satellite link, because running as a standalone central
+   * store by mistake would hand out ids the real central store never sees.
+   */
+  centralError: string | null
 }
 
 export const DEFAULT_TASK_STORE_API_PORT = 6791
@@ -50,7 +56,8 @@ export const DEFAULT_TASK_STORE_CONFIG: TaskStoreConfig = {
   dir: null,
   api: { enabled: true, port: DEFAULT_TASK_STORE_API_PORT, tailscale: false },
   satellites: {},
-  central: null
+  central: null,
+  centralError: null
 }
 
 const MACHINE = /^[a-z0-9][a-z0-9_.-]{0,63}$/
@@ -71,22 +78,48 @@ function parseSatellites(value: unknown): Record<string, TaskStoreSatellite> {
   return out
 }
 
-/** Only plain http(s) to an IP or host name with a port; the token file must be absolute. */
-function parseCentral(value: unknown): TaskStoreCentral | null {
-  const raw = record(value)
+type ParsedCentral = { central: TaskStoreCentral | null; error: string | null }
+
+/**
+ * Only plain http(s) to an IP or host name with a port; the token file must be absolute.
+ * Missing or null = standalone (no error); anything else that does not parse is an error.
+ */
+function parseCentral(value: unknown): ParsedCentral {
+  if (value === undefined || value === null) {
+    return { central: null, error: null }
+  }
+  const raw = asPlainRecord(value)
+  if (!raw) {
+    return {
+      central: null,
+      error: 'taskStore.central must be an object { url, tokenFile }'
+    }
+  }
   const url = typeof raw.url === 'string' ? raw.url.trim().replace(/\/+$/, '') : ''
   const tokenFile = typeof raw.tokenFile === 'string' ? raw.tokenFile.trim() : ''
-  if (!/^https?:\/\/[A-Za-z0-9.-]+:\d{2,5}$/.test(url) || !isAbsolute(tokenFile)) {
-    return null
+  if (!/^https?:\/\/[A-Za-z0-9.-]+:\d{2,5}$/.test(url)) {
+    return {
+      central: null,
+      error: `taskStore.central.url must be http://<central Tailscale IPv4>:<port> with the placeholder filled in (got ${JSON.stringify(raw.url ?? null)})`
+    }
+  }
+  if (!isAbsolute(tokenFile)) {
+    return {
+      central: null,
+      error: `taskStore.central.tokenFile must be an absolute path (got ${JSON.stringify(raw.tokenFile ?? null)})`
+    }
   }
   const poll = raw.pollSeconds
   return {
-    url,
-    tokenFile,
-    pollSeconds:
-      typeof poll === 'number' && Number.isFinite(poll) && poll >= 2 && poll <= 300
-        ? Math.round(poll)
-        : 5
+    central: {
+      url,
+      tokenFile,
+      pollSeconds:
+        typeof poll === 'number' && Number.isFinite(poll) && poll >= 2 && poll <= 300
+          ? Math.round(poll)
+          : 5
+    },
+    error: null
   }
 }
 
@@ -99,6 +132,7 @@ export function normalizeTaskStoreConfig(value: unknown): TaskStoreConfig {
   const api = record(raw.api)
   const port = api.port
   const dir = typeof raw.dir === 'string' ? raw.dir.trim() : ''
+  const central = parseCentral(raw.central)
   return {
     enabled: raw.enabled === true,
     dir: dir !== '' && isAbsolute(dir) ? dir : null,
@@ -111,6 +145,7 @@ export function normalizeTaskStoreConfig(value: unknown): TaskStoreConfig {
       tailscale: api.tailscale === true
     },
     satellites: parseSatellites(raw.satellites),
-    central: parseCentral(raw.central)
+    central: central.central,
+    centralError: central.error
   }
 }

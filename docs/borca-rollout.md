@@ -141,6 +141,7 @@ Borca is not installed on the mac-mini today: install the signed Borca (Ben). Se
 
 - If the mac-mini's zhy login is the default `~/.claude` (cswap) rather than a folder, use `"zhy": { "label": "zhy", "default": true, "email": "<zhy login e-mail>", "projects": ["zhy"] }` instead.
 - `taskStore.central.pollSeconds` (default 5, 2–300) sets how often the mirror refreshes and live states are reported.
+- **An invalid `central` block fails closed.** If `taskStore.central` is present and not `null` but invalid (missing or non-string `url`, a `<…>` placeholder left in the url, no port, a path after the port, a relative or missing `tokenFile`, or `central` not an object), this Borca runs **no task store and no central link**: it does not fall back to a store of its own (that would hand out ids the central store never sees), it closes a store or link that was running, and it logs `task-store: ERROR taskStore.central… No task store and no central link run on this machine until taskStore.central is fixed`. The board shows today's Herdr cards and bots there get exit 6 (no local API). Fix the block, or remove it (or set it to `null`) for a standalone store.
 - The local task API listens on `127.0.0.1:6791` only and writes `api.json` in the local store folder, so the CLI finds it without `--url`.
 
 ### MacBook (macOS arm64, user `bnai`, satellite)
@@ -244,7 +245,7 @@ Desktop bots keep using the token files in the store folder (the CLI's default).
 ## Fallback and rollback
 
 - **One bot back to Herdr:** remove it from `sessions.bots` (or set `"herdr"`) on the machine where it runs. Its next `session start` answers exit 8; existing Borca sessions keep working until closed.
-- **A satellite back to standalone Herdr:** remove `taskStore.central` (or set `taskStore.enabled: false`) on it. Its local API stops; `central-mirror.json` and `central-pending.json` stay (deletable). Bots there use Herdr and, if DR4BFHS is reachable, can still record tasks with `--url http://<DR4BFHS Tailscale IPv4>:6791 --token-file …`. Pending changes are replayed when the satellite is turned on again.
+- **A satellite back to standalone Herdr:** set `taskStore.enabled: false` on it. (Removing `taskStore.central`, or setting it to `null`, instead makes that Borca a standalone store with ids of its own, not the central store's; an invalid `central` block runs nothing, see "Config per machine".) Its local API stops; `central-mirror.json` and `central-pending.json` stay (deletable). Bots there use Herdr and, if DR4BFHS is reachable, can still record tasks with `--url http://<DR4BFHS Tailscale IPv4>:6791 --token-file …`. Pending changes are replayed when the satellite is turned on again.
 - **DR4BFHS without satellites:** remove `taskStore.satellites` (machine routes answer 404, machine tokens are no longer accepted; delete `tokens/machines/` to be sure) and set `api.tailscale` back to `false`.
 - **Accounts:** removing the new fields (`projects`, `email`, `default`) returns to borca.12 behaviour for folder accounts; a `default` account without a folder then no longer exists, so its projects refuse to start (never a fallback).
 - **Linear in the Tasks tab:** comes back as soon as `taskStore.enabled` is `false`. Nothing was deleted; Linear settings were never written.

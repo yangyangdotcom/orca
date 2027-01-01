@@ -58,13 +58,18 @@ describe('task store config', () => {
     )
     expect(DEFAULT_TASK_STORE_CONFIG.enabled).toBe(false)
     expect(
-      normalizeTaskStoreConfig({ enabled: true, dir: 'relative/path', api: { port: 80 } })
+      normalizeTaskStoreConfig({
+        enabled: true,
+        dir: 'relative/path',
+        api: { port: 80 }
+      })
     ).toEqual({
       enabled: true,
       dir: null,
       api: { enabled: true, port: 6791, tailscale: false },
       satellites: {},
-      central: null
+      central: null,
+      centralError: null
     })
   })
 
@@ -77,7 +82,10 @@ describe('task store config', () => {
           macbook: { projects: ['duricor', 'ditlo', 'whippets'] },
           empty: { projects: [] }
         },
-        central: { url: 'http://100.64.0.10:6791/', tokenFile: '/Users/x/.borca/m.token' }
+        central: {
+          url: 'http://100.64.0.10:6791/',
+          tokenFile: '/Users/x/.borca/m.token'
+        }
       })
     ).toMatchObject({
       satellites: {
@@ -100,12 +108,42 @@ describe('task store config', () => {
     }
   })
 
+  it('treats a present but invalid taskStore.central as an error, never as standalone', () => {
+    for (const central of [undefined, null]) {
+      expect(normalizeTaskStoreConfig({ enabled: true, central })).toMatchObject({
+        central: null,
+        centralError: null
+      })
+    }
+    const invalid: [unknown, RegExp][] = [
+      [{ tokenFile: '/a/b' }, /central\.url/],
+      [{ url: 'http://<central Tailscale IPv4>:6791', tokenFile: '/a/b' }, /placeholder/],
+      [{ url: 'http://100.64.0.10', tokenFile: '/a/b' }, /central\.url/],
+      [{ url: 'ftp://100.64.0.10:6791', tokenFile: '/a/b' }, /central\.url/],
+      [{ url: 'http://100.64.0.10:6791', tokenFile: 'relative.token' }, /tokenFile/],
+      [{ url: 'http://100.64.0.10:6791' }, /tokenFile/],
+      [{ url: 6791, tokenFile: '/a/b' }, /central\.url/],
+      ['http://100.64.0.10:6791', /must be an object/],
+      [[], /must be an object/],
+      [true, /must be an object/],
+      [{}, /central\.url/]
+    ]
+    for (const [central, message] of invalid) {
+      const config = normalizeTaskStoreConfig({ enabled: true, central })
+      expect(config.central).toBeNull()
+      expect(config.centralError).toMatch(message)
+    }
+  })
+
   it('gives the controller nothing while task-stages itself is off', () => {
     expect(
       taskStoreSyncInput(normalizeTaskStagesConfig({ taskStore: { enabled: true } }), () => null)
     ).toBeNull()
     const input = taskStoreSyncInput(
-      normalizeTaskStagesConfig({ enabled: true, taskStore: { enabled: true } }),
+      normalizeTaskStagesConfig({
+        enabled: true,
+        taskStore: { enabled: true }
+      }),
       () => null,
       () => 'DESKTOP-DR4BFHS'
     )
@@ -153,6 +191,83 @@ describe('TaskStoreController', () => {
     await sync(on({ dir, api: { enabled: false, port: 0, tailscale: false } }))
     expect(await exists(join(dir, 'projects', 'zhy', 'registry.json'))).toBe(true)
     expect(await exists(join(dir, TASK_STORE_API_FILE))).toBe(false)
+  })
+
+  it('fails closed on an invalid taskStore.central: no store, no link, anything running closed', async () => {
+    const log = vi.fn()
+    const c = new TaskStoreController({
+      profileDir,
+      log,
+      onChange: () => {},
+      interfaces: () => ({}),
+      now: () => FIXTURE_NOW,
+      fetch: (() => Promise.reject(new Error('offline'))) as typeof fetch
+    })
+    const run = (config: TaskStoreConfig) =>
+      c.sync({
+        config,
+        bots: fixtureBots(),
+        importOptions: () => ({}),
+        machine: 'mac-mini'
+      })
+    // Only the parsed central fields: on() keeps port 0 for the test.
+    const withCentral = (central: unknown) => {
+      const parsed = normalizeTaskStoreConfig({ enabled: true, central })
+      return on({ central: parsed.central, centralError: parsed.centralError })
+    }
+    const broken = withCentral({ tokenFile: '/a/b' })
+    const broken2 = withCentral({
+      url: 'http://<central Tailscale IPv4>:6791',
+      tokenFile: '/a/b'
+    })
+    const root = join(profileDir, TASK_STORE_DIR)
+    const idle = async () => {
+      expect(c.store).toBeNull()
+      expect(c.centralLink).toBeNull()
+      expect(c.sessionStore).toBeNull()
+      expect(c.boardData()).toBeUndefined()
+      expect(await exists(join(root, TASK_STORE_API_FILE))).toBe(false)
+    }
+    const errors = () =>
+      log.mock.calls.map((call) => String(call[0])).filter((m) => /ERROR/.test(m))
+
+    // Fresh start with a broken block: nothing is created at all.
+    await run(broken)
+    await idle()
+    expect(await exists(root)).toBe(false)
+    await run(broken)
+    expect(errors()).toHaveLength(1)
+    expect(errors()[0]).toMatch(/taskStore\.central\.url.*no central link/i)
+
+    // A standalone store that gets a broken central block is closed, not kept.
+    await run(on())
+    const api = JSON.parse(await readFile(join(root, TASK_STORE_API_FILE), 'utf8'))
+    expect(c.store).not.toBeNull()
+    await run(broken2)
+    await idle()
+    await expect(fetch(`${api.url}/v1/whoami`)).rejects.toThrow()
+    expect(errors()).toHaveLength(2)
+    expect(errors()[1]).toMatch(/placeholder/)
+
+    // A running satellite whose block breaks is stopped too.
+    await run(
+      on({
+        central: {
+          url: 'http://127.0.0.1:9',
+          tokenFile: join(profileDir, 'm.token'),
+          pollSeconds: 5
+        }
+      })
+    )
+    expect(c.centralLink).not.toBeNull()
+    await run(broken)
+    await idle()
+    expect(errors()).toHaveLength(3)
+
+    // Only removing the key (or null) returns to a standalone store.
+    await run(on({ central: null, centralError: null }))
+    expect(c.store).not.toBeNull()
+    await c.stop()
   })
 
   it('logs and stays on loopback when Tailscale is asked for but absent', async () => {

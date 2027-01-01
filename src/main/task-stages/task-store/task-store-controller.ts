@@ -85,6 +85,8 @@ export class TaskStoreController {
   readonly remoteLive: RemoteLiveBoard
   private importOptions: () => LinearImportOptions = () => ({})
   private lastLog = ''
+  /** The invalid taskStore.central last logged (logged again once it changes or is fixed). */
+  private centralError: string | null = null
 
   constructor(private readonly deps: TaskStoreControllerDeps) {
     this.remoteLive = new RemoteLiveBoard(deps.now)
@@ -143,12 +145,28 @@ export class TaskStoreController {
   private async apply(input: TaskStoreSyncInput | null): Promise<void> {
     const config = input?.config
     if (!config?.enabled) {
+      this.centralError = null
       if (this.running) {
         await this.close('task store closed (taskStore.enabled is off)')
       }
       await this.stopSatellite('central link closed (taskStore.enabled is off)')
       return
     }
+    if (config.centralError) {
+      // Fail closed: neither a store of its own (ids the central store never sees) nor a link.
+      if (this.running) {
+        await this.close('task store closed (taskStore.central is invalid)')
+      }
+      await this.stopSatellite('central link closed (taskStore.central is invalid)')
+      if (this.centralError !== config.centralError) {
+        this.centralError = config.centralError
+        this.deps.log(
+          `task-store: ERROR ${config.centralError}. No task store and no central link run on this machine until taskStore.central is fixed (remove it, or set it to null, for a standalone store).`
+        )
+      }
+      return
+    }
+    this.centralError = null
     if (config.central) {
       if (this.running) {
         await this.close('task store closed (this Borca is now a satellite: taskStore.central)')
@@ -201,13 +219,19 @@ export class TaskStoreController {
     await this.syncApi(running, config, root)
   }
 
-  private apiHosts(config: TaskStoreConfig): { hosts: string[]; note: string | null } {
+  private apiHosts(config: TaskStoreConfig): {
+    hosts: string[]
+    note: string | null
+  } {
     if (!config.api.tailscale) {
       return { hosts: [LOOPBACK], note: null }
     }
     const bind = resolveWebBoardBind('tailscale', this.deps.interfaces?.())
     if (!bind.ok) {
-      return { hosts: [LOOPBACK], note: `Tailscale listener skipped: ${bind.message}` }
+      return {
+        hosts: [LOOPBACK],
+        note: `Tailscale listener skipped: ${bind.message}`
+      }
     }
     return { hosts: [LOOPBACK, bind.host], note: null }
   }
@@ -269,7 +293,9 @@ export class TaskStoreController {
     running.off()
     if (running.api) {
       await running.api.close()
-      await rm(join(running.store.root, TASK_STORE_API_FILE), { force: true }).catch(() => {})
+      await rm(join(running.store.root, TASK_STORE_API_FILE), {
+        force: true
+      }).catch(() => {})
     }
     this.deps.log(`task-store: ${message}`)
     this.deps.onChange()
