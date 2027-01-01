@@ -19,7 +19,7 @@ export type BotDefinition = {
   spaces: BotSpace[]
   /** Tab-name prefix the ping relay routes by; also picks among bots sharing one space. */
   herdrPrefix?: string
-  /** Lane avatar overrides (validated initials / #hex colour); see task-stages-bot-avatar.ts. */
+  /** Lane avatar overrides (initials, #hex colour, icon); see task-stages-bot-avatar.ts. */
   avatar?: BotAvatarOverride
 }
 
@@ -49,6 +49,10 @@ export const DEFAULT_BOT_PROJECTS: readonly BotProject[] = [
 ]
 
 const space = (machine: string, name: string): BotSpace => ({ machine, space: name })
+
+/** Grok bot ids of the Duricor sub-bots (their real ids, not slugs). */
+export const DURICOR_WPT_5G_BOT_ID = '78de0b09-f5e2-41a2-9e43-a5413ae7ac77'
+export const DURICOR_EMC_TOOL_BOT_ID = 'dc4cbd99-dc2c-4768-8a5c-9c7283029de0'
 
 /**
  * Seeded mapping, 1 Jan 2027 (Ben's approved defaults). The laptop (DESKTOP-LRKEDIB, the work PC)
@@ -123,6 +127,20 @@ export const DEFAULT_BOTS: readonly BotDefinition[] = [
     project: 'duricor',
     spaces: [space('macbook', 'duricor')],
     herdrPrefix: 'duricor'
+  },
+  // Duricor sub-bots from Ben's Grok sidebar (1 Jan 2027). No spaces yet: their lanes show
+  // "No task" until their Herdr spaces are mapped. MacBook duricor stays with @Duricor.
+  {
+    id: DURICOR_WPT_5G_BOT_ID,
+    name: '@Duricor WPT & 5G',
+    project: 'duricor',
+    spaces: []
+  },
+  {
+    id: DURICOR_EMC_TOOL_BOT_ID,
+    name: '@Duricor EMC Tool',
+    project: 'duricor',
+    spaces: []
   },
   {
     id: 'ditlo',

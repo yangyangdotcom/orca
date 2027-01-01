@@ -8,7 +8,7 @@ import { BOT_MARK_PATH, BOT_MARK_VIEWBOX } from '../../../shared/task-stages/tas
  *
  * Kept as a raw string: no backticks or dollar-brace sequences may appear in it. The bot avatar's
  * robot mark comes from the shared task-stages-bot-avatar.ts, passed in as the IIFE's argument;
- * initials and colours arrive per lane in the board data (WebBotLane.avatar).
+ * initials, colours and the icon URL arrive per lane in the board data (WebBotLane.avatar).
  */
 const BOT_MARK_JSON = JSON.stringify({ viewBox: BOT_MARK_VIEWBOX, path: BOT_MARK_PATH })
 
@@ -185,10 +185,32 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
   }
 
   // Bot avatar (docs/borca-bots-view.md): same markup as the desktop BotAvatar. Colours are set
-  // through CSSOM (the CSP forbids inline style attributes) and only as #rrggbb.
+  // through CSSOM (the CSP forbids inline style attributes) and only as #rrggbb. A bot's real
+  // icon is an img from this server's own /bot-avatar/ route (CSP img-src 'self'); if it fails
+  // to load, the initials badge takes its place.
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var HEX = /^#[0-9a-f]{6}$/;
+  var AVATAR_URL = /^\/bot-avatar\/[a-z0-9][a-z0-9_.-]*\.png\?v=[0-9a-z]+$/;
   function renderAvatar(look) {
+    if (!look || typeof look.image !== 'string' || !AVATAR_URL.test(look.image)) {
+      return renderInitials(look);
+    }
+    var node = el('span', 'avatar avatar-image');
+    node.setAttribute('aria-hidden', 'true');
+    if (typeof look.initials === 'string') { node.setAttribute('data-avatar', look.initials); }
+    var img = document.createElement('img');
+    img.alt = '';
+    img.draggable = false;
+    img.decoding = 'async';
+    img.addEventListener('error', function () {
+      var badge = { initials: look.initials, background: look.background, foreground: look.foreground, mark: true };
+      if (node.parentNode) { node.parentNode.replaceChild(renderInitials(badge), node); }
+    });
+    img.src = look.image;
+    node.appendChild(img);
+    return node;
+  }
+  function renderInitials(look) {
     var safe = !!look && typeof look.initials === 'string' && look.initials.length > 0 &&
       look.initials.length <= 6 && HEX.test(look.background) && HEX.test(look.foreground);
     var node = el('span', 'avatar' + (safe && look.initials.length > 2 ? ' long' : ''), safe ? look.initials : '?');

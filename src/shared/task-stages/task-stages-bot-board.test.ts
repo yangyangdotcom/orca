@@ -86,6 +86,13 @@ describe('buildBotBoard', () => {
     expect(keys(lane(board, 'mayou').all)).toEqual(['desktop:mayou/brade'])
     expect(keys(lane(board, 'vision').all)).toEqual(['mac-mini:majsoul/vision-ocr'])
     expect(keys(lane(board, 'duricor').all)).toEqual(['duricor/emc'])
+    // The Duricor sub-bots have no spaces yet: their lanes show No task.
+    const duricor = board.sections.find((s) => s.project.id === 'duricor')!
+    expect(duricor.lanes.map((l) => [l.name, l.state])).toEqual([
+      ['@Duricor', 'idle'],
+      ['@Duricor WPT & 5G', 'no-task'],
+      ['@Duricor EMC Tool', 'no-task']
+    ])
     expect(keys(board.unassigned.all).sort()).toEqual([
       'desktop:User/1',
       'desktop:scratch/x',

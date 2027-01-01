@@ -8,7 +8,13 @@ import {
   DEFAULT_BOTS_CONFIG,
   resolveTaskStagesBots
 } from '../../../shared/task-stages/task-stages-bots'
-import { WebBoardModel, webBoardTerminals, type WebBoardView } from './web-board-model'
+import { BUNDLED_BOT_AVATAR_IMAGES } from '../../../shared/task-stages/task-stages-bot-avatar-images'
+import {
+  WebBoardModel,
+  webBoardTerminals,
+  webBotAvatarUrl,
+  type WebBoardView
+} from './web-board-model'
 
 const HOUR = 60 * 60_000
 const NOW = 100 * HOUR
@@ -205,12 +211,19 @@ describe('WebBoardModel Bots view', () => {
   })
 
   it('sends each lane its avatar from the shared model; Unassigned is a neutral "?"', () => {
+    // The icon goes out as the board's own URL (v = hash of the image), never as a data URI.
     expect(lane(view, 'mayou').avatar).toEqual({
       initials: 'Ma',
       background: '#92400e',
       foreground: '#ffffff',
-      mark: true
+      mark: false,
+      image: webBotAvatarUrl('mayou', BUNDLED_BOT_AVATAR_IMAGES.mayou!)
     })
+    expect(lane(view, 'mayou').avatar.image).toMatch(/^\/bot-avatar\/mayou\.png\?v=[0-9a-z]+$/)
+    expect(JSON.stringify(view)).not.toContain('data:')
+    expect(lane(view, '78de0b09-f5e2-41a2-9e43-a5413ae7ac77').avatar.image).toMatch(
+      /^\/bot-avatar\/78de0b09-f5e2-41a2-9e43-a5413ae7ac77\.png\?v=/
+    )
     expect(lane(view, 'zhy').avatar.initials).toBe('Z')
     expect(lane(view, 'duricor').avatar.initials).toBe('Du')
     expect(view.bots!.unassigned.avatar).toMatchObject({ initials: '?', mark: false })

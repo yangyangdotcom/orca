@@ -1,3 +1,4 @@
+import { botAvatarImage } from '../../../shared/task-stages/task-stages-bot-avatar'
 import type {
   HerdrTabReadResult,
   TaskStagesSnapshot
@@ -103,7 +104,11 @@ export class WebBoardController {
       server = new WebBoardServer({
         token,
         view: () => this.model.build(this.snapshot, this.now()),
-        readTab: (terminal) => this.deps.readTab(terminal)
+        readTab: (terminal) => this.deps.readTab(terminal),
+        botAvatar: (botId) => {
+          const bot = this.snapshot?.bots?.bots.find((b) => b.id === botId)
+          return bot ? botAvatarImage(bot) : null
+        }
       })
       const bound = await server.listen(host, port)
       const url = `http://${bound.host}:${bound.port}/?token=${encodeURIComponent(token)}`

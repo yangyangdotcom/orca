@@ -6,12 +6,25 @@ import {
 } from '../../../shared/task-stages/task-stages-bot-avatar'
 
 /**
- * Round bot avatar on a Bots-view lane: initials on the bot's colour, with the robot mark in the
- * corner (docs/borca-bots-view.md). Initials and colours come from the shared model
- * (task-stages-bot-avatar.ts), already validated; the phone board draws the same markup.
+ * Bot avatar on a Bots-view lane (docs/borca-bots-view.md): the bot's real Grok Bot icon when it
+ * has one (no disc, no mark), else initials on the bot's colour with the robot mark in the
+ * corner. Everything comes from the shared model (task-stages-bot-avatar.ts), already validated:
+ * the icon is a bundled or config PNG data URI. The phone board draws the same markup.
  * Decorative: the lane name next to it is the accessible label.
  */
 export function BotAvatar({ look }: { look: BotAvatarLook }): React.JSX.Element {
+  if (look.image) {
+    return (
+      <span
+        aria-hidden="true"
+        data-task-stages-bot-avatar={look.initials}
+        data-task-stages-bot-avatar-image=""
+        className="inline-flex size-[22px] shrink-0 select-none"
+      >
+        <img src={look.image} alt="" draggable={false} className="size-full object-contain" />
+      </span>
+    )
+  }
   const long = Array.from(look.initials).length > 2
   return (
     <span

@@ -66,25 +66,28 @@ The mapping is keyed by **Herdr machine + space name**, compared case-insensitiv
 
 ### Seeded defaults (in code: `src/shared/task-stages/task-stages-bots.ts`)
 
-| Project  | Bot (`id`)                 | Herdr spaces                                                                                                | herdrPrefix |
-| -------- | -------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------- |
-| zhy      | @zhy (`zhy`)               | mac-mini `cloud_poker_ai`, mac-mini `queji`, mac-mini `PokerAssistorService`, desktop `zhy`, mac-mini `zhy` | zhy         |
-| zhy      | @zhy Fanqie (`fanqie`)     | desktop `fanqie`                                                                                            | fanqie      |
-| zhy      | @zhy Xiaoyao (`xiaoyao`)   | desktop `xiaoyao`                                                                                           | xiaoyao     |
-| zhy      | @zhy Zhangxin (`zhangxin`) | desktop `zhangxin`                                                                                          | zhangxin    |
-| zhy      | @zhy Mayou (`mayou`)       | desktop `mayou`                                                                                             | mayou       |
-| zhy      | @zhy Lele (`lele`)         | desktop `lele`                                                                                              | lele        |
-| zhy      | @jinbaolai (`jinbaolai`)   | desktop `jinbaolai`                                                                                         | jinbaolai   |
-| zhy      | @zhy Vision (`vision`)     | mac-mini `majsoul`                                                                                          | majsoul     |
-| duricor  | @Duricor (`duricor`)       | macbook `duricor`                                                                                           | duricor     |
-| ditlo    | @Ditlo (`ditlo`)           | macbook `ditlo`                                                                                             | ditlo       |
-| whippets | @Whippets (`whippets`)     | macbook `whippets`                                                                                          | whippets    |
+| Project  | Bot (`id`)                                                 | Herdr spaces                                                                                                | herdrPrefix |
+| -------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------- |
+| zhy      | @zhy (`zhy`)                                               | mac-mini `cloud_poker_ai`, mac-mini `queji`, mac-mini `PokerAssistorService`, desktop `zhy`, mac-mini `zhy` | zhy         |
+| zhy      | @zhy Fanqie (`fanqie`)                                     | desktop `fanqie`                                                                                            | fanqie      |
+| zhy      | @zhy Xiaoyao (`xiaoyao`)                                   | desktop `xiaoyao`                                                                                           | xiaoyao     |
+| zhy      | @zhy Zhangxin (`zhangxin`)                                 | desktop `zhangxin`                                                                                          | zhangxin    |
+| zhy      | @zhy Mayou (`mayou`)                                       | desktop `mayou`                                                                                             | mayou       |
+| zhy      | @zhy Lele (`lele`)                                         | desktop `lele`                                                                                              | lele        |
+| zhy      | @jinbaolai (`jinbaolai`)                                   | desktop `jinbaolai`                                                                                         | jinbaolai   |
+| zhy      | @zhy Vision (`vision`)                                     | mac-mini `majsoul`                                                                                          | majsoul     |
+| duricor  | @Duricor (`duricor`)                                       | macbook `duricor`                                                                                           | duricor     |
+| duricor  | @Duricor WPT & 5G (`78de0b09-f5e2-41a2-9e43-a5413ae7ac77`) | none yet                                                                                                    | —           |
+| duricor  | @Duricor EMC Tool (`dc4cbd99-dc2c-4768-8a5c-9c7283029de0`) | none yet                                                                                                    | —           |
+| ditlo    | @Ditlo (`ditlo`)                                           | macbook `ditlo`                                                                                             | ditlo       |
+| whippets | @Whippets (`whippets`)                                     | macbook `whippets`                                                                                          | whippets    |
 
 Projects: `zhy` (zhy), `duricor` (Duricor), `ditlo` (Ditlo), `whippets` (Whippets).
 
 Sources:
 
 - Ben's approved defaults of 1 Jan 2027: the mac-mini zhy spaces belong to @zhy, and duricor to @Duricor.
+- The Duricor sub-bots @Duricor WPT & 5G and @Duricor EMC Tool (Ben's Grok sidebar, 1 Jan 2027) use their real Grok bot ids. They have no Herdr spaces yet, so their lanes show **No task** until their sessions are mapped. MacBook `duricor` stays with @Duricor; tasks there named `emc-…` or `wpt-…` still go to @Duricor.
 - Spec section 4.1.
 - The live Herdr machine names: `desktop` = DESKTOP-DR4BFHS, `mac-mini`, `macbook` = MacBook Pro, `laptop` = DESKTOP-LRKEDIB.
 
@@ -134,7 +137,12 @@ Changes apply on the next config reload, within `pollSeconds`.
 
 ## Bot avatars
 
-Each lane header starts with a round badge: the bot's initials on the bot's colour, with a small robot mark in the bottom-right corner. The desktop lane and the phone lane draw the same badge from the same data.
+Each lane header starts with the bot's avatar. The desktop lane and the phone lane draw the same avatar from the same data.
+
+- **Real icon:** a bot with an icon shows its Grok Bot sidebar icon (the coloured blob with eyes) as is: no round disc behind it and no robot mark. All 13 seeded bots have one (see [Bundled icons](#bundled-icons)).
+- **Fallback badge:** any other bot (for example a new bot from config) gets a round badge: its initials on its colour, with a small robot mark in the bottom-right corner. On the phone, an icon that fails to load is replaced by this badge.
+
+Badge details:
 
 - **Initials:** 1–2 characters from the bot name. A leading `@` and the `zhy ` prefix are ignored, then the first two letters are used: Mayou **Ma**, Fanqie **Fa**, Xiaoyao **Xi**, Zhangxin **Zh**, Lele **Le**, jinbaolai **Ji**, Vision **Vi**, Duricor **Du**, Ditlo **Di**, Whippets **Wh**.
   - The bare `@zhy` bot is **Z**, so it does not read as Zhangxin's Zh.
@@ -144,24 +152,56 @@ Each lane header starts with a round badge: the bot's initials on the bot's colo
   - Each bot starts at a hash of its id (FNV-1a, lower-case) modulo 12.
   - Within one project (lanes shown side by side), a colour already taken by an earlier bot in registry order moves the later bot to the next free colour. Bots share a colour only when a project has more than 12 of them. Other projects do not affect each other.
   - So a bot's colour is stable as long as the bots before it in its project stay the same. Adding or removing an earlier bot can move a later bot that had been pushed off a taken colour. To pin a colour, set `avatar.color`.
-- **Mark:** a generic robot head (antenna spark, ears, two eyes), drawn for Borca as one SVG path in `task-stages-bot-avatar.ts`. It is not the Grok logo. The repo's `src/shared/agent-icons/grok.png` is the Grok model logo, and no Grok Bot logo asset exists.
+- **Mark:** a generic robot head (antenna spark, ears, two eyes), drawn for Borca as one SVG path in `task-stages-bot-avatar.ts`. It is not the Grok logo. The repo's `src/shared/agent-icons/grok.png` is the Grok model logo.
 
-Seeded colours:
+Seeded colours (used by the fallback badge; every seeded bot shows its icon):
 
-| Project  | Bot           | Initials | Colour            |
-| -------- | ------------- | -------- | ----------------- |
-| zhy      | @zhy          | Z        | `#be185d` pink    |
-| zhy      | @zhy Fanqie   | Fa       | `#15803d` green   |
-| zhy      | @zhy Xiaoyao  | Xi       | `#a21caf` fuchsia |
-| zhy      | @zhy Zhangxin | Zh       | `#0f766e` teal    |
-| zhy      | @zhy Mayou    | Ma       | `#92400e` brown   |
-| zhy      | @zhy Lele     | Le       | `#c2410c` orange  |
-| zhy      | @jinbaolai    | Ji       | `#b91c1c` red     |
-| zhy      | @zhy Vision   | Vi       | `#a16207` yellow  |
-| duricor  | @Duricor      | Du       | `#0e7490` cyan    |
-| ditlo    | @Ditlo        | Di       | `#15803d` green   |
-| whippets | @Whippets     | Wh       | `#c2410c` orange  |
-| —        | Unassigned    | ?        | `#64748b` slate   |
+| Project  | Bot               | Initials | Colour            |
+| -------- | ----------------- | -------- | ----------------- |
+| zhy      | @zhy              | Z        | `#be185d` pink    |
+| zhy      | @zhy Fanqie       | Fa       | `#15803d` green   |
+| zhy      | @zhy Xiaoyao      | Xi       | `#a21caf` fuchsia |
+| zhy      | @zhy Zhangxin     | Zh       | `#0f766e` teal    |
+| zhy      | @zhy Mayou        | Ma       | `#92400e` brown   |
+| zhy      | @zhy Lele         | Le       | `#c2410c` orange  |
+| zhy      | @jinbaolai        | Ji       | `#b91c1c` red     |
+| zhy      | @zhy Vision       | Vi       | `#a16207` yellow  |
+| duricor  | @Duricor          | Du       | `#0e7490` cyan    |
+| duricor  | @Duricor WPT & 5G | DW       | `#6d28d9` violet  |
+| duricor  | @Duricor EMC Tool | DE       | `#15803d` green   |
+| ditlo    | @Ditlo            | Di       | `#15803d` green   |
+| whippets | @Whippets         | Wh       | `#c2410c` orange  |
+| —        | Unassigned        | ?        | `#64748b` slate   |
+
+### Bundled icons
+
+The icons of Ben's 13 work bots, cropped from his Grok Bot sidebar screenshots of 1 Jan 2027, live in `resources/borca/bot-avatars/` as 96x96 PNGs with a transparent background. Only work bots are included; Borca, Finance Planner, English Coach, Email, Knowledge Vault, Project Status, Claims and the grouped "+N" entries are not.
+
+| Bot               | Icon file (`avatar.image` name) |
+| ----------------- | ------------------------------- |
+| @zhy              | `zhy`                           |
+| @zhy Fanqie       | `fanqie`                        |
+| @zhy Xiaoyao      | `xiaoyao`                       |
+| @zhy Zhangxin     | `zhangxin`                      |
+| @zhy Mayou        | `mayou`                         |
+| @zhy Lele         | `lele`                          |
+| @jinbaolai        | `jinbaolai`                     |
+| @zhy Vision       | `vision`                        |
+| @Duricor          | `duricor`                       |
+| @Duricor WPT & 5G | `duricor-wpt-5g`                |
+| @Duricor EMC Tool | `duricor-emc-tool`              |
+| @Ditlo            | `ditlo`                         |
+| @Whippets         | `whippets`                      |
+
+In Grok, @jinbaolai and @zhy Vision have the same icon (same shape and brown, pixel-identical in the screenshot), so their lanes look alike apart from the name.
+
+A bot gets the icon listed for its id. A config entry that replaces a seeded bot keeps that icon unless it sets `avatar.image`.
+
+How they are built and served:
+
+- `src/shared/task-stages/task-stages-bot-avatar-images.ts` imports each PNG with Vite's `?inline`, so the renderer and main bundles carry them as `data:image/png;base64` strings. Nothing is read from disk at run time, and `pnpm build:electron-vite` includes them.
+- Desktop: the `<img>` uses the data URI directly (the renderer CSP allows `data:` images).
+- Phone: the board data carries `/bot-avatar/<bot id>.png?v=<hash>` instead of the data URI. The board's own server answers that route with the PNG bytes, behind the same token as every other route. The page CSP stays `img-src 'self'`. `v` changes when the image changes, so the phone may cache an icon for a day.
 
 ### Override: `bots.list[].avatar`
 
@@ -171,16 +211,17 @@ Seeded colours:
   "name": "@zhy",
   "project": "zhy",
   "spaces": ["desktop/zhy"],
-  "avatar": { "initials": "zhy", "color": "#0f766e" }
+  "avatar": { "initials": "zhy", "color": "#0f766e", "image": "none" }
 }
 ```
 
 - `initials`: 1–3 letters or digits (any script), after trimming. Anything else (spaces, punctuation, markup, emoji, longer text) is ignored and the derived initials are used.
 - `color`: `#rgb` or `#rrggbb` only, stored as lower-case `#rrggbb`. Colour names, `rgb()`, `url()` or anything else are ignored and the palette colour is used. The initials turn dark on a light override colour. An override colour that is also a palette colour keeps other bots in that project off it.
+- `image`: one of the bundled icon names above (any case), `"none"` for the initials badge even where an icon exists, or a self-contained `data:image/png;base64,…` URI (PNG signature checked, at most 128 KiB of text). Anything else is ignored and the bot keeps its default: file paths, `file:` or `http(s):` URLs, SVG and other data URIs. So no icon is ever loaded from disk or the network.
 - Each field is checked on its own. A bad `avatar` never drops the bot.
 - Because a bot entry with a seeded id replaces the whole bot, an override on a seeded bot repeats its `name`, `project` and `spaces`.
 
-Safety: initials are rendered as text only, on the desktop by React and on the phone with `textContent`. The phone sets the colours through CSSOM (`element.style`), never as a `style` attribute, and only after checking them against `#rrggbb` again. So the phone's CSP (`style-src 'self'`, no inline styles) stays unchanged.
+Safety: initials are rendered as text only, on the desktop by React and on the phone with `textContent`. The phone sets the colours through CSSOM (`element.style`), never as a `style` attribute, and only after checking them against `#rrggbb` again. Icons reach the phone only as `/bot-avatar/…` URLs on its own server (the page checks the URL shape again), and the server decodes only a checked PNG data URI. So the phone's CSP (`style-src 'self'`, `img-src 'self'`, no inline styles) stays unchanged.
 
 ## This computer (null machine)
 
@@ -201,10 +242,11 @@ The board header shows the result ("This computer: macbook"). If the host name d
 All Borca-only:
 
 - `src/shared/task-stages/task-stages-bots.ts`: registry, defaults, config parsing, host-name inference, machine + space resolution.
-- `src/shared/task-stages/task-stages-bot-avatar.ts`: avatar initials, palette and colour assignment, `avatar` override validation, the robot mark path.
+- `src/shared/task-stages/task-stages-bot-avatar.ts`: avatar initials, palette and colour assignment, icon choice, `avatar` override validation, the robot mark path.
+- `src/shared/task-stages/task-stages-bot-avatar-images.ts` and `resources/borca/bot-avatars/`: the bundled icons and which bot id gets which.
 - `src/shared/task-stages/task-stages-bot-board.ts`: grouping into projects and lanes, lane state, current-task choice, project selection, phone lane order, Linear key split.
 - `src/main/task-stages/task-stages-config.ts` (`bots`, `snapshotBots`) and `task-stages-service.ts`: put `bots` in the snapshot.
-- `src/main/task-stages/web-board/`: `web-board-model.ts` (`WebBoardView.bots`), `web-board-client.ts`, `web-board-assets.ts`.
+- `src/main/task-stages/web-board/`: `web-board-model.ts` (`WebBoardView.bots`, icon URLs), `web-board-server.ts` (`/bot-avatar/` route), `web-board-client.ts`, `web-board-assets.ts`.
 - `src/renderer/src/task-stages/`:
   - `TaskStageBoardViewToggle.tsx`: header switch.
   - `TaskStageBotsBoard.tsx`: the view, plus `TaskStageBotsBoard.fixture.tsx`.
@@ -220,3 +262,4 @@ Upstream hook-in: one import and one JSX line in `src/renderer/src/components/si
 - Not run in the real Electron app against live Herdr. The desktop view was checked as a component fixture and in tests. The phone page was checked in headless Chrome at 390 px against a fake snapshot on 127.0.0.1.
 - Host names of the MacBook and mac-mini are guessed from the patterns above. If the header says "unknown", set `bots.localMachine`.
 - The overlay's pointer isolation was reasoned from the upstream selection and drag code, not clicked through in the app.
+- Bot icons: checked in the desktop component fixture, in headless Chrome against a fake snapshot, and in the built bundles. Not seen on Ben's phone or in the packaged app.

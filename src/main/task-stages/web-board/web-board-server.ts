@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { isPngDataUri } from '../../../shared/task-stages/task-stages-bot-avatar'
 import type { HerdrTabReadResult } from '../../../shared/task-stages/task-stages-types'
 import { isHerdrTerminalId } from '../herdr-commands'
 import {
@@ -28,6 +29,11 @@ const TAB_CACHE_MS = 2_000
 const TAB_WINDOW_MS = 10_000
 const TAB_WINDOW_MAX = 5
 const TAB_OUTPUT_LINES = 20
+/** GET /bot-avatar/<bot id>.png (ids as task-stages-bots.ts parses them). */
+const BOT_AVATAR_PATH = /^\/bot-avatar\/([a-z0-9][a-z0-9_.-]{0,63})\.png$/
+/** Icon URLs carry ?v=<hash of the image>, so a changed icon gets a new URL. */
+const BOT_AVATAR_CACHE = 'private, max-age=86400'
+const MAX_AVATAR_CACHE = 64
 
 const CSP = [
   "default-src 'none'",
@@ -57,6 +63,8 @@ export type WebBoardServerDeps = {
   /** The board as of now (rebuilt per call so elapsed-based fields are fresh). */
   view: () => WebBoardView
   readTab: (terminal: string) => Promise<HerdrTabReadResult>
+  /** A bot's icon as a PNG data URI (shared botAvatarImage), or null: no icon, or unknown bot. */
+  botAvatar?: (botId: string) => string | null
   now?: () => number
 }
 
@@ -111,6 +119,7 @@ export class WebBoardServer {
   private tabCache = new Map<string, { at: number; result: HerdrTabReadResult }>()
   private tabReads: number[] = []
   private tabInFlight = new Map<string, Promise<HerdrTabReadResult>>()
+  private avatarPngs = new Map<string, Buffer>()
 
   constructor(private readonly deps: WebBoardServerDeps) {}
 
@@ -255,8 +264,27 @@ export class WebBoardServer {
       case '/events':
         return this.handleEvents(req, res)
       default:
-        return this.send(res, 404, 'text/plain; charset=utf-8', 'not found')
+        return this.handleBotAvatar(res, url.pathname)
     }
+  }
+
+  /** A bot's icon, decoded from its checked PNG data URI. Unknown bot or no icon: 404. */
+  private handleBotAvatar(res: ServerResponse, pathname: string): void {
+    const id = BOT_AVATAR_PATH.exec(pathname)?.[1]
+    const image = id ? (this.deps.botAvatar?.(id) ?? null) : null
+    if (typeof image !== 'string' || !isPngDataUri(image)) {
+      this.send(res, 404, 'text/plain; charset=utf-8', 'not found')
+      return
+    }
+    let png = this.avatarPngs.get(image)
+    if (!png) {
+      png = Buffer.from(image.slice(image.indexOf(',') + 1), 'base64')
+      if (this.avatarPngs.size >= MAX_AVATAR_CACHE) {
+        this.avatarPngs.clear()
+      }
+      this.avatarPngs.set(image, png)
+    }
+    this.send(res, 200, 'image/png', png, { 'Cache-Control': BOT_AVATAR_CACHE })
   }
 
   private handleEvents(req: IncomingMessage, res: ServerResponse): void {

@@ -217,6 +217,12 @@ export const zhyProject = defineFixture({ width: 1500, setup: seed('zhy'), rende
 
 export const allProjects = defineFixture({ width: 1500, setup: seed('all'), render: frame(1250) })
 
+export const duricorProject = defineFixture({
+  width: 900,
+  setup: seed('duricor'),
+  render: frame(420)
+})
+
 export const unassignedTray = defineFixture({
   width: 700,
   setup: seed('unassigned'),

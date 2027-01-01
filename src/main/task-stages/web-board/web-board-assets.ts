@@ -106,7 +106,9 @@ pre.out { margin: 6px 0 0; max-height: 45vh; overflow: auto; white-space: pre-wr
 .avatar-mark { position: absolute; right: -3px; bottom: -3px; display: flex; align-items: center; justify-content: center;
   width: 12px; height: 12px; border-radius: 50%; background: var(--fg); color: var(--bg); box-shadow: 0 0 0 1.5px var(--card); }
 .avatar-mark svg { display: block; }
-@media (prefers-color-scheme: light) { .avatar { box-shadow: 0 0 0 1px rgba(15, 23, 42, .12); } }
+.avatar.avatar-image { background: none; box-shadow: none; border-radius: 0; }
+.avatar-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
+@media (prefers-color-scheme: light) { .avatar:not(.avatar-image) { box-shadow: 0 0 0 1px rgba(15, 23, 42, .12); } }
 .lane-state { font-size: 12px; font-weight: 600; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
 .lane-needs-you .lane-state { color: var(--warn); border-color: var(--warn); }
 .lane-working .lane-state { color: var(--work); border-color: var(--work); }

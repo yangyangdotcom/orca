@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_BOTS,
   DEFAULT_BOTS_CONFIG,
+  DURICOR_EMC_TOOL_BOT_ID,
+  DURICOR_WPT_5G_BOT_ID,
   botForHerdrSpace,
   herdrMachineOfHostname,
   parseBotsConfig,
@@ -61,6 +63,22 @@ describe('seeded mapping', () => {
   it('unknown spaces are unassigned', () => {
     expect(owner(macbook, 'desktop', 'scratch')).toBeNull()
     expect(owner(macbook, 'desktop', '')).toBeNull()
+  })
+  it('lists the Duricor sub-bots under Duricor with no spaces; MacBook duricor stays @Duricor', () => {
+    const duricor = DEFAULT_BOTS.filter((b) => b.project === 'duricor')
+    expect(duricor.map((b) => [b.id, b.name, b.spaces])).toEqual([
+      ['duricor', '@Duricor', [{ machine: 'macbook', space: 'duricor' }]],
+      ['78de0b09-f5e2-41a2-9e43-a5413ae7ac77', '@Duricor WPT & 5G', []],
+      ['dc4cbd99-dc2c-4768-8a5c-9c7283029de0', '@Duricor EMC Tool', []]
+    ])
+    expect([DURICOR_WPT_5G_BOT_ID, DURICOR_EMC_TOOL_BOT_ID]).toEqual([
+      '78de0b09-f5e2-41a2-9e43-a5413ae7ac77',
+      'dc4cbd99-dc2c-4768-8a5c-9c7283029de0'
+    ])
+    for (const stem of ['', 'emc-scan', 'wpt-5g-antenna', 'duricor-x']) {
+      expect(owner(macbook, 'macbook', 'duricor', stem)).toBe('duricor')
+      expect(owner(macbook, null, 'duricor', stem)).toBe('duricor')
+    }
   })
 })
 

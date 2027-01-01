@@ -1,20 +1,31 @@
+import {
+  BUNDLED_BOT_AVATAR_IMAGES,
+  DEFAULT_BOT_AVATAR_IMAGES
+} from './task-stages-bot-avatar-images'
 import type { BotDefinition } from './task-stages-bots'
 
 /**
- * Borca Bots view (docs/borca-bots-view.md): the round avatar on each bot lane, with the bot's
- * initials, a per-bot colour and a small robot mark in the corner. Shared by the desktop lane
- * (BotAvatar.tsx) and the phone board (web-board-client.ts renders the same markup from the lane
- * data main computes here), so both sides always agree.
+ * Borca Bots view (docs/borca-bots-view.md): the avatar on each bot lane. A bot with a real Grok
+ * Bot icon (bundled, or a PNG data URI from config) shows that icon; any other bot gets a round
+ * badge with its initials, a per-bot colour and a small robot mark in the corner. Shared by the
+ * desktop lane (BotAvatar.tsx) and the phone board (web-board-client.ts renders the same markup
+ * from the lane data main computes here), so both sides always agree.
  *
- * Everything here ends up in HTML text or a style value, so overrides from task-stages.json are
- * validated to a short run of letters/digits and a #hex colour; anything else is ignored.
+ * Everything here ends up in HTML text, a style value or an image source, so overrides from
+ * task-stages.json are validated to a short run of letters/digits, a #hex colour, a bundled icon
+ * name or a self-contained PNG data URI; anything else is ignored.
  */
+
+/** avatar.image "none": no icon, initials even where a bundled icon exists. */
+export const NO_AVATAR_IMAGE = 'none'
 
 /** task-stages.json bots.list[].avatar, after validation. */
 export type BotAvatarOverride = {
   initials?: string
   /** Lower-case #rrggbb. */
   color?: string
+  /** A BUNDLED_BOT_AVATAR_IMAGES name, NO_AVATAR_IMAGE, or a checked data:image/png;base64 URI. */
+  image?: string
 }
 
 /** What a lane shows. Colours are always lower-case #rrggbb. */
@@ -22,8 +33,13 @@ export type BotAvatarLook = {
   initials: string
   background: string
   foreground: string
-  /** Show the robot mark in the corner: every bot, not the Unassigned tray. */
+  /** Show the robot mark in the corner: initials badges of bots, not icons or Unassigned. */
   mark: boolean
+  /**
+   * The bot's real icon as a data:image/png;base64 URI, drawn instead of the initials badge.
+   * Initials and colours stay filled in as the fallback.
+   */
+  image?: string
 }
 
 const WHITE = '#ffffff'
@@ -85,6 +101,12 @@ const ASCII_ALNUM = /^[A-Za-z0-9]$/
 /** One CJK or Hangul character is already as wide as two Latin initials. */
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
+const PNG_DATA_URI_PREFIX = 'data:image/png;base64,'
+/** Base64 of the 8-byte PNG signature (and the first IHDR length byte). */
+const PNG_SIGNATURE_BASE64 = 'iVBORw0KGgo'
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
+/** About 96 KB of PNG: a lane icon needs a few KB; this bounds the snapshot and SSE size. */
+export const MAX_AVATAR_DATA_URI = 131_072
 
 function alnum(word: string | undefined): string[] {
   return word ? Array.from(word).filter((c) => LETTER_OR_DIGIT.test(c)) : []
@@ -141,6 +163,39 @@ export function normalizeAvatarInitials(value: unknown): string | null {
   return length >= 1 && length <= MAX_OVERRIDE_INITIALS && OVERRIDE_INITIALS.test(v) ? v : null
 }
 
+/** A self-contained PNG data URI (base64, PNG signature, size-capped), else false. */
+export function isPngDataUri(value: unknown): boolean {
+  if (
+    typeof value !== 'string' ||
+    value.length > MAX_AVATAR_DATA_URI ||
+    !value.startsWith(PNG_DATA_URI_PREFIX)
+  ) {
+    return false
+  }
+  const body = value.slice(PNG_DATA_URI_PREFIX.length)
+  return body.length % 4 === 0 && body.startsWith(PNG_SIGNATURE_BASE64) && BASE64.test(body)
+}
+
+/**
+ * Override image: a bundled icon name (case-insensitive), "none", or a PNG data URI. File paths,
+ * file: / http(s): URLs, SVG or other data URIs and anything else → null, so nothing is ever
+ * loaded from disk or the network.
+ */
+export function normalizeAvatarImage(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null
+  }
+  const v = value.trim()
+  if (isPngDataUri(v)) {
+    return v
+  }
+  const name = v.toLowerCase()
+  if (name === NO_AVATAR_IMAGE) {
+    return name
+  }
+  return Object.hasOwn(BUNDLED_BOT_AVATAR_IMAGES, name) ? name : null
+}
+
 /** bots.list[].avatar from task-stages.json; invalid fields are dropped one by one. */
 export function parseBotAvatarOverride(value: unknown): BotAvatarOverride | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -149,10 +204,33 @@ export function parseBotAvatarOverride(value: unknown): BotAvatarOverride | null
   const raw = value as Record<string, unknown>
   const initials = normalizeAvatarInitials(raw.initials)
   const color = normalizeAvatarColor(raw.color)
-  if (!initials && !color) {
+  const image = normalizeAvatarImage(raw.image)
+  if (!initials && !color && !image) {
     return null
   }
-  return { ...(initials ? { initials } : {}), ...(color ? { color } : {}) }
+  return {
+    ...(initials ? { initials } : {}),
+    ...(color ? { color } : {}),
+    ...(image ? { image } : {})
+  }
+}
+
+/**
+ * The icon a bot shows, as a PNG data URI, or null (initials badge): its avatar.image (a bundled
+ * name or a data URI, "none" = no icon), else the bundled icon for its id.
+ */
+export function botAvatarImage(bot: { id: string; avatar?: BotAvatarOverride }): string | null {
+  const chosen = bot.avatar?.image
+  if (chosen === NO_AVATAR_IMAGE) {
+    return null
+  }
+  if (chosen && isPngDataUri(chosen)) {
+    return chosen
+  }
+  const name = chosen ?? DEFAULT_BOT_AVATAR_IMAGES[bot.id]
+  return name && Object.hasOwn(BUNDLED_BOT_AVATAR_IMAGES, name)
+    ? BUNDLED_BOT_AVATAR_IMAGES[name]!
+    : null
 }
 
 function luminance(hex: string): number {
@@ -214,13 +292,15 @@ export function botAvatarLooks(bots: readonly AvatarBot[]): Map<string, BotAvata
   const out = new Map<string, BotAvatarLook>()
   for (const bot of bots) {
     const initials = bot.avatar?.initials ?? botInitials(bot.name, bot.id)
+    const image = botAvatarImage(bot)
+    const icon = image ? { mark: false, image } : { mark: true }
     const override = bot.avatar?.color
     if (override) {
       out.set(bot.id, {
         initials,
         background: override,
         foreground: avatarForeground(override),
-        mark: true
+        ...icon
       })
       continue
     }
@@ -239,7 +319,7 @@ export function botAvatarLooks(bots: readonly AvatarBot[]): Map<string, BotAvata
       initials,
       background: BOT_AVATAR_PALETTE[slot]!,
       foreground: WHITE,
-      mark: true
+      ...icon
     })
   }
   return out

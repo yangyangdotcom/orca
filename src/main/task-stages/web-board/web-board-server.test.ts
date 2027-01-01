@@ -1,6 +1,8 @@
 import { request } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BOT_MARK_PATH } from '../../../shared/task-stages/task-stages-bot-avatar'
+import { BOT_MARK_PATH, botAvatarImage } from '../../../shared/task-stages/task-stages-bot-avatar'
+import { BUNDLED_BOT_AVATAR_IMAGES } from '../../../shared/task-stages/task-stages-bot-avatar-images'
+import { DEFAULT_BOTS } from '../../../shared/task-stages/task-stages-bots'
 import type { HerdrTabReadResult } from '../../../shared/task-stages/task-stages-types'
 import type { WebBoardView } from './web-board-model'
 import { sseBoardMessage, WebBoardServer, WEB_BOARD_COOKIE } from './web-board-server'
@@ -37,7 +39,12 @@ function view(over: Partial<WebBoardView> = {}): WebBoardView {
   }
 }
 
-type Res = { status: number; headers: Record<string, string | string[] | undefined>; body: string }
+type Res = {
+  status: number
+  headers: Record<string, string | string[] | undefined>
+  body: string
+  bytes: Buffer
+}
 
 const servers: WebBoardServer[] = []
 afterEach(async () => {
@@ -48,16 +55,31 @@ async function start(
   readTab = vi.fn(async (): Promise<HerdrTabReadResult> => ({ ok: true, output: 'a\nb\nc' }))
 ) {
   let current = view()
-  const server = new WebBoardServer({ token: TOKEN, view: () => current, readTab })
+  const server = new WebBoardServer({
+    token: TOKEN,
+    view: () => current,
+    readTab,
+    botAvatar: (id) => {
+      const bot = DEFAULT_BOTS.find((b) => b.id === id)
+      return bot ? botAvatarImage(bot) : id === 'evil' ? 'file:///etc/passwd' : null
+    }
+  })
   servers.push(server)
   const { port } = await server.listen('127.0.0.1', 0)
   const get = (path: string, headers: Record<string, string> = {}, method = 'GET') =>
     new Promise<Res>((resolve, reject) => {
       const req = request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
-        let body = ''
-        res.setEncoding('utf8')
-        res.on('data', (chunk) => (body += chunk))
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }))
+        const chunks: Buffer[] = []
+        res.on('data', (chunk: Buffer) => chunks.push(chunk))
+        res.on('end', () => {
+          const bytes = Buffer.concat(chunks)
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: bytes.toString('utf8'),
+            bytes
+          })
+        })
       })
       req.on('error', reject)
       req.end()
@@ -144,12 +166,58 @@ describe('WebBoardServer assets', () => {
     expect(() => new Function(js.body)).not.toThrow()
     expect(js.body).toContain(JSON.stringify(BOT_MARK_PATH))
     expect(js.body).not.toMatch(/setAttribute\('style'|cssText/)
+    // Bot icons only from the board's own /bot-avatar/ route.
+    expect(js.body).toContain('var AVATAR_URL = /^\\/bot-avatar\\/')
     const manifest = JSON.parse((await s.get('/manifest.webmanifest', cookie)).body)
     expect(manifest).toMatchObject({ name: 'Borca Board', display: 'standalone', scope: '/' })
     expect(manifest.start_url).toBe(`/?token=${TOKEN}`)
     const png = await s.get('/apple-touch-icon.png', cookie)
     expect(png.headers['content-type']).toBe('image/png')
     expect((await s.get('/icon.svg', cookie)).body).toContain('<svg')
+  })
+})
+
+describe('WebBoardServer bot icons', () => {
+  const mayouPng = Buffer.from(BUNDLED_BOT_AVATAR_IMAGES.mayou!.split(',')[1]!, 'base64')
+
+  it('serves a bot icon as PNG behind the token, under the same CSP', async () => {
+    const s = await start()
+    const ok = await s.get('/bot-avatar/mayou.png?v=abc', cookie)
+    expect(ok.status).toBe(200)
+    expect(ok.headers['content-type']).toBe('image/png')
+    expect(ok.bytes.equals(mayouPng)).toBe(true)
+    expect(ok.headers['cache-control']).toBe('private, max-age=86400')
+    expect(ok.headers['content-security-policy']).toBe(
+      (await s.get('/', cookie)).headers['content-security-policy']
+    )
+    expect(ok.headers['x-content-type-options']).toBe('nosniff')
+    const uuid = await s.get('/bot-avatar/78de0b09-f5e2-41a2-9e43-a5413ae7ac77.png', cookie)
+    expect(uuid.status).toBe(200)
+    expect((await s.get('/bot-avatar/mayou.png')).status).toBe(401)
+    expect((await s.get('/bot-avatar/mayou.png', { Cookie: `${WEB_BOARD_COOKIE}=x` })).status).toBe(
+      401
+    )
+  })
+
+  it('404s unknown bots, non-PNG sources and anything path-like', async () => {
+    const s = await start()
+    for (const path of [
+      '/bot-avatar/nobody.png',
+      '/bot-avatar/evil.png',
+      '/bot-avatar/mayou',
+      '/bot-avatar/mayou.svg',
+      '/bot-avatar/MAYOU.png',
+      '/bot-avatar/../bot-avatar/mayou.png/x',
+      '/bot-avatar/..%2F..%2Fetc%2Fpasswd.png',
+      '/bot-avatar/%2e%2e.png',
+      '/bot-avatar/.png',
+      '/bot-avatar/mayou.png/extra',
+      '/resources/borca/bot-avatars/mayou.png'
+    ]) {
+      const res = await s.get(path, cookie)
+      expect([path, res.status]).toEqual([path, 404])
+      expect(res.headers['content-type']).not.toBe('image/png')
+    }
   })
 })
 

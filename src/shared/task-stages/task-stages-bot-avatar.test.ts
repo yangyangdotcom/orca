@@ -11,10 +11,13 @@ import {
   normalizeAvatarColor,
   parseBotAvatarOverride
 } from './task-stages-bot-avatar'
+import { BUNDLED_BOT_AVATAR_IMAGES } from './task-stages-bot-avatar-images'
 import { UNASSIGNED_LANE_ID, buildBotBoard } from './task-stages-bot-board'
 import {
   DEFAULT_BOTS,
   DEFAULT_BOTS_CONFIG,
+  DURICOR_EMC_TOOL_BOT_ID,
+  DURICOR_WPT_5G_BOT_ID,
   parseBotsConfig,
   resolveTaskStagesBots,
   type BotDefinition
@@ -41,6 +44,8 @@ describe('botInitials', () => {
       jinbaolai: 'Ji',
       vision: 'Vi',
       duricor: 'Du',
+      [DURICOR_WPT_5G_BOT_ID]: 'DW',
+      [DURICOR_EMC_TOOL_BOT_ID]: 'DE',
       ditlo: 'Di',
       whippets: 'Wh'
     })
@@ -128,12 +133,14 @@ describe('avatar overrides', () => {
     expect(get('lele')).not.toHaveProperty('avatar')
     expect(get('vision')).not.toHaveProperty('avatar')
     const looks = botAvatarLooks(parsed.bots)
-    // A light override gets dark initials; ignored overrides fall back to derived ones.
+    // A light override gets dark initials; ignored overrides fall back to derived ones. The
+    // replaced seeded bot keeps its bundled icon (looked up by id), so the badge is the fallback.
     expect(looks.get('mayou')).toEqual({
       initials: 'MY',
       background: '#fde047',
       foreground: '#0f172a',
-      mark: true
+      mark: false,
+      image: BUNDLED_BOT_AVATAR_IMAGES.mayou
     })
     expect(looks.get('lele')!.initials).toBe('Le')
     expect(looks.get('vision')!.initials).toBe('Vi')
@@ -175,13 +182,17 @@ describe('avatar colours', () => {
       jinbaolai: '#b91c1c',
       vision: '#a16207',
       duricor: '#0e7490',
+      [DURICOR_WPT_5G_BOT_ID]: '#6d28d9',
+      [DURICOR_EMC_TOOL_BOT_ID]: '#15803d',
       ditlo: '#15803d',
       whippets: '#c2410c'
     })
-    const zhy = DEFAULT_BOTS.filter((x) => x.project === 'zhy').map(
-      (x) => looks.get(x.id)!.background
-    )
-    expect(new Set(zhy).size).toBe(zhy.length)
+    for (const project of ['zhy', 'duricor']) {
+      const colours = DEFAULT_BOTS.filter((x) => x.project === project).map(
+        (x) => looks.get(x.id)!.background
+      )
+      expect(new Set(colours).size).toBe(colours.length)
+    }
   })
 
   it('moves a later bot off a taken slot, and an override colour reserves its slot', () => {
@@ -231,7 +242,8 @@ describe('lanes carry the avatar', () => {
       initials: 'Ma',
       background: '#92400e',
       foreground: '#ffffff',
-      mark: true
+      mark: false,
+      image: BUNDLED_BOT_AVATAR_IMAGES.mayou
     })
     expect(board.unassigned.id).toBe(UNASSIGNED_LANE_ID)
     expect(board.unassigned.avatar).toEqual({

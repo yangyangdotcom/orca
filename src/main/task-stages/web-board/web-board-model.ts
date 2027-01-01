@@ -4,7 +4,10 @@ import {
   herdrCardPinned,
   type BoardHideReason
 } from '../../../shared/task-stages/task-stages-board-hide'
-import type { BotAvatarLook } from '../../../shared/task-stages/task-stages-bot-avatar'
+import {
+  botColorHash,
+  type BotAvatarLook
+} from '../../../shared/task-stages/task-stages-bot-avatar'
 import {
   botCardSignal,
   buildBotBoard,
@@ -78,7 +81,10 @@ export type WebBotLaneCards = { current: string[]; others: string[]; hiddenCount
 export type WebBotLane = {
   id: string
   name: string
-  /** Lane avatar from the shared model; validated initials and #rrggbb colours only. */
+  /**
+   * Lane avatar from the shared model: validated initials and #rrggbb colours; image, when the
+   * bot has an icon, is its same-origin URL (webBotAvatarUrl), never the data URI itself.
+   */
   avatar: BotAvatarLook
   state: BotLaneState
   since: number | null
@@ -243,11 +249,25 @@ function laneCards(lane: BotLane<WebBoardCard>): WebBotLaneCards {
   }
 }
 
+/**
+ * The phone's URL for a bot icon: served by the board's own server behind the token (the page's
+ * CSP allows img-src 'self' only, no data: URIs). v changes with the image, so the phone may
+ * cache it.
+ */
+export function webBotAvatarUrl(botId: string, image: string): string {
+  return `/bot-avatar/${encodeURIComponent(botId)}.png?v=${botColorHash(image).toString(36)}`
+}
+
+function webAvatar(id: string, look: BotAvatarLook): BotAvatarLook {
+  const { image, ...rest } = look
+  return image ? { ...rest, image: webBotAvatarUrl(id, image) } : rest
+}
+
 function webLane(hiding: BotLane<WebBoardCard>, showing: BotLane<WebBoardCard>): WebBotLane {
   return {
     id: hiding.id,
     name: hiding.name,
-    avatar: hiding.avatar,
+    avatar: webAvatar(hiding.id, hiding.avatar),
     state: hiding.state,
     since: hiding.since,
     needsYou: hiding.needsYouCount,
