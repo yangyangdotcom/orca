@@ -12,6 +12,10 @@ import { mainProcessState } from '../startup/main-process-state'
 import { TaskStagesService } from './task-stages-service'
 import { TaskStagesLive } from './task-stages-live'
 import { WebBoardController } from './web-board/web-board-controller'
+import { TaskStoreController } from './task-store/task-store-controller'
+import { taskStoreSyncInput, withTaskStore } from './task-store/task-store-sync'
+import type { TaskStagesSnapshot } from '#shared/task-stages/task-stages-types'
+import type { StoreBoardData } from '#shared/task-stages/task-store/task-store-board'
 import { respondHerdrPermission, sendHerdrInput } from './herdr-input-actions'
 import { isHerdrPermissionDecision, parseSendHerdrInputArgs } from './herdr-input-commands'
 import { parseProjectClaudeAccountUpdate } from '../../shared/task-stages/task-stages-claude-account'
@@ -30,6 +34,7 @@ const MAX_WORKTREES = 2000
 const MAX_TERMINAL_ID_LENGTH = 130
 
 let service: TaskStagesService | null = null
+let storeBoard: () => StoreBoardData | undefined = () => undefined
 
 function activeProfileDirectory(): string {
   return (
@@ -55,20 +60,42 @@ function getService(): TaskStagesService {
       log: (message) => console.warn(message)
     })
   })
+  // Borca task store and the bots' task API (docs/borca-task-store.md): off unless configured.
+  // Its board data joins every snapshot here, so the Herdr poll itself stays unchanged.
+  let lastHerdr: TaskStagesSnapshot | null = null
+  const publish = (snapshot: TaskStagesSnapshot): void => {
+    const full = withTaskStore(snapshot, taskStore.boardData())
+    broadcastToAllWindows(TASK_STAGES_CHANGED_CHANNEL, full)
+    live.onSnapshot(full)
+  }
+  const taskStore = new TaskStoreController({
+    profileDir,
+    log: (message) => console.warn(message),
+    onChange: () => {
+      if (lastHerdr) {
+        publish(lastHerdr)
+      }
+    }
+  })
+  storeBoard = () => taskStore.boardData()
   const created = new TaskStagesService({
     profileDir,
     broadcast: (snapshot) => {
-      broadcastToAllWindows(TASK_STAGES_CHANGED_CHANNEL, snapshot)
-      live.onSnapshot(snapshot)
+      lastHerdr = snapshot
+      publish(snapshot)
     },
     writeFile: (path, contents) => writeFileAtomically(path, contents),
     warn: (message) => console.warn(message),
-    onLiveConfig: (config) => live.onConfig(config)
+    onLiveConfig: (config) => {
+      live.onConfig(config)
+      void taskStore.sync(taskStoreSyncInput(config, () => lastHerdr))
+    }
   })
   service = created
   app.once('will-quit', () => {
     created.stop()
     void live.dispose()
+    void taskStore.stop()
   })
   return created
 }
@@ -79,7 +106,7 @@ function getService(): TaskStagesService {
  */
 export async function startTaskStagesInBackground(): Promise<void> {
   const config = await loadTaskStagesConfig(activeProfileDirectory())
-  if (config.enabled && config.webBoard.enabled) {
+  if (config.enabled && (config.webBoard.enabled || config.taskStore.enabled)) {
     getService().start()
   }
 }
@@ -107,7 +134,9 @@ function parseWorktreeRefs(value: unknown): TaskStagesWorktreeRef[] {
 export function registerTaskStagesHandlers(
   ipc: IpcHandleRegistrar<(typeof TASK_STAGES_IPC_CHANNELS)[number]>
 ): void {
-  ipc.handle('taskStages:snapshot', () => getService().getSnapshot())
+  ipc.handle('taskStages:snapshot', async () =>
+    withTaskStore(await getService().getSnapshot(), storeBoard())
+  )
   ipc.handle('taskStages:setOverride', async (_event, key: unknown, stage: unknown) => {
     if (!isShortString(key) || !(stage === null || isTaskStage(stage))) {
       throw new Error('invalid task-stage override')

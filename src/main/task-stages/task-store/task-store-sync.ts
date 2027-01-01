@@ -1,0 +1,43 @@
+import type { StoreBoardData } from '#shared/task-stages/task-store/task-store-board'
+import type { LinearImportOptions } from '#shared/task-stages/task-store/task-store-linear-import'
+import type { TaskStagesSnapshot } from '#shared/task-stages/task-stages-types'
+import { snapshotBots, type TaskStagesConfig } from '../task-stages-config'
+import type { TaskStoreSyncInput } from './task-store-controller'
+
+/**
+ * The controller's input after a config reload. null (task-stages off or the service stopping)
+ * closes the store. Import options come from the same config and the latest board snapshot, so
+ * an import can give imported issues the bot whose Herdr tab already carries their key.
+ */
+export function taskStoreSyncInput(
+  config: TaskStagesConfig | null,
+  latest: () => TaskStagesSnapshot | null,
+  hostname?: () => string
+): TaskStoreSyncInput | null {
+  if (!config?.enabled) {
+    return null
+  }
+  const bots = snapshotBots(config, hostname)
+  const importOptions = (): LinearImportOptions => {
+    const snapshot = latest()
+    return {
+      workItemLinks: config.herdr.workItemLinks,
+      localMachine: bots.localMachine,
+      tabs: (snapshot?.tasks ?? [])
+        .filter((t) => t.source === 'herdr')
+        .flatMap((t) =>
+          t.sessions.map((s) => ({ machine: t.machine ?? null, space: t.game, tab: s.name }))
+        )
+    }
+  }
+  return { config: config.taskStore, bots, importOptions }
+}
+
+/** The snapshot with the store's board data (or without it while the store is off). */
+export function withTaskStore(
+  snapshot: TaskStagesSnapshot,
+  data: StoreBoardData | undefined
+): TaskStagesSnapshot {
+  const { taskStore: _previous, ...rest } = snapshot
+  return snapshot.enabled && data ? { ...rest, taskStore: data } : rest
+}

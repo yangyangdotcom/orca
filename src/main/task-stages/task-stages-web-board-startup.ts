@@ -17,7 +17,8 @@ async function startIfWebBoardEnabled(): Promise<void> {
   } catch {
     return
   }
-  if (!/"webBoard"/.test(text)) {
+  // The phone board and the bots' task API (taskStore) both run without the board window.
+  if (!/"webBoard"|"taskStore"/.test(text)) {
     return
   }
   const { startTaskStagesInBackground } = await import('./task-stages-ipc')

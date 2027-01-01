@@ -34,6 +34,11 @@ import {
   normalizeWebBoardConfig,
   type TaskStagesWebBoardConfig
 } from './web-board/web-board-config'
+import {
+  DEFAULT_TASK_STORE_CONFIG,
+  normalizeTaskStoreConfig,
+  type TaskStoreConfig
+} from './task-store/task-store-config'
 
 export const TASK_STAGES_CONFIG_FILE = 'task-stages.json'
 
@@ -93,6 +98,8 @@ export type TaskStagesConfig = {
   webBoard: TaskStagesWebBoardConfig
   /** Bots view registry: seeded defaults plus "bots" overrides (docs/borca-bots-view.md). */
   bots: TaskStagesBotsConfig
+  /** Borca task store and the bots' task API; off by default (docs/borca-task-store.md). */
+  taskStore: TaskStoreConfig
 }
 
 export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
@@ -137,7 +144,8 @@ export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
   projectClaudeAccount: {},
   board: { hideFinishedAfterHours: DEFAULT_HIDE_FINISHED_AFTER_HOURS },
   webBoard: DEFAULT_WEB_BOARD_CONFIG,
-  bots: DEFAULT_BOTS_CONFIG
+  bots: DEFAULT_BOTS_CONFIG,
+  taskStore: DEFAULT_TASK_STORE_CONFIG
 }
 
 type Raw = Record<string, unknown>
@@ -275,7 +283,8 @@ export function normalizeTaskStagesConfig(rawValue: unknown): TaskStagesConfig {
     projectClaudeAccount: parseProjectClaudeAccount(raw.projectClaudeAccount),
     board: normalizeBoard(raw.board),
     webBoard: normalizeWebBoardConfig(raw.webBoard),
-    bots: parseBotsConfig(raw.bots)
+    bots: parseBotsConfig(raw.bots),
+    taskStore: normalizeTaskStoreConfig(raw.taskStore)
   }
 }
 

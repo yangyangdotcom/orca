@@ -1,4 +1,5 @@
 import type { TaskStagesBots } from './task-stages-bots'
+import type { StoreBoardData } from './task-store/task-store-board'
 
 export type TaskStage = 'plan' | 'build' | 'review' | 'needs-you' | 'done'
 export const TASK_STAGES: readonly TaskStage[] = ['plan', 'build', 'review', 'needs-you', 'done']
@@ -103,6 +104,8 @@ export type TaskStagesSnapshot = {
   board?: TaskStagesBoardOptions
   /** Borca Bots view: bot registry and this computer's Herdr machine (task-stages-bots.ts). */
   bots?: TaskStagesBots
+  /** Borca task store (docs/borca-task-store.md); absent while taskStore.enabled is off. */
+  taskStore?: StoreBoardData
 }
 
 /**

@@ -1,5 +1,10 @@
 import { UNASSIGNED_BOT_AVATAR, botAvatarLooks, type BotAvatarLook } from './task-stages-bot-avatar'
-import { botForHerdrSpace, type BotProject, type TaskStagesBots } from './task-stages-bots'
+import {
+  botForHerdrSpace,
+  type BotDefinition,
+  type BotProject,
+  type TaskStagesBots
+} from './task-stages-bots'
 import { parseTaskGroupKey } from './task-stages-roles'
 import type { SessionState, TaskFlag, TaskStage } from './task-stages-types'
 
@@ -29,6 +34,11 @@ export type BotBoardCardInput = {
   game: string
   machine?: string | null
   task: string
+  /**
+   * Task-store cards (docs/borca-task-store.md) name their lane directly: the owner bot, or its
+   * project's lead bot. A bot id not in the registry, or null, puts the card in Unassigned.
+   */
+  laneBot?: string | null
 }
 
 export const UNASSIGNED_LANE_ID = '__unassigned__'
@@ -156,6 +166,16 @@ function buildLane<T extends BotBoardCardInput>(
   }
 }
 
+/** The bot owning a Herdr card by its machine + space (null = Unassigned). */
+export function botOfHerdrCard(
+  bots: Pick<TaskStagesBots, 'bots' | 'localMachine'>,
+  card: BotBoardCardInput
+): BotDefinition | null {
+  const parsed = parseTaskGroupKey(card.key)
+  const machine = card.machine !== undefined ? card.machine : parsed.machine
+  return botForHerdrSpace(bots, machine, card.game || parsed.game, parsed.stem || card.task)
+}
+
 /**
  * Groups cards into one section per project and one lane per registered bot, in registry order.
  * Every registered bot gets a lane, even with no cards ("No task"). Cards whose machine + space no
@@ -175,9 +195,10 @@ export function buildBotBoard<T extends BotBoardCardInput>(
       continue
     }
     signals.set(card.key, signalOf(card))
-    const parsed = parseTaskGroupKey(card.key)
-    const machine = card.machine !== undefined ? card.machine : parsed.machine
-    const bot = botForHerdrSpace(bots, machine, card.game || parsed.game, parsed.stem || card.task)
+    const bot =
+      card.laneBot !== undefined
+        ? (bots.bots.find((b) => b.id === card.laneBot) ?? null)
+        : botOfHerdrCard(bots, card)
     if (bot) {
       byBot.set(bot.id, [...(byBot.get(bot.id) ?? []), card])
     } else {

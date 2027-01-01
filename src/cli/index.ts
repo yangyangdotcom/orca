@@ -35,6 +35,12 @@ export async function main(
     await runMcpStdioBridge(argv.slice(2), cwd)
     return
   }
+  // Borca: the bots' task-store client (docs/borca-task-store.md); needs no Orca runtime.
+  if (argv[0] === 'borca-task') {
+    const { runBorcaTaskCli } = await import('./borca-tasks/borca-task-cli.js')
+    process.exitCode = await runBorcaTaskCli(argv.slice(1), cwd)
+    return
+  }
   const { runCliMain } = await import('./cli-main.js')
   await runCliMain(argv, cwd, configureExecutable)
 }
@@ -43,7 +49,7 @@ if (require.main === module) {
   const argv = process.argv.slice(2)
   if (!writeVersionIfRequested(argv)) {
     const cwd = resolveInvocationCwd()
-    if (argv[0] === 'mcp' && argv[1] === 'stdio-bridge') {
+    if ((argv[0] === 'mcp' && argv[1] === 'stdio-bridge') || argv[0] === 'borca-task') {
       void main(argv, cwd)
     } else {
       void import('./cli-main.js').then(({ runCliExecutable }) => runCliExecutable(argv, cwd))
