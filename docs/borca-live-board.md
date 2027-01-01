@@ -5,6 +5,8 @@ Two Borca-only additions to the Workspace task-stage board ([task-stages.md](tas
 1. **Live desktop board**: cards update about a second after something changes in Herdr. They also show what each agent is doing right now.
 2. **Phone board**: a read-only web page with the same board, served by Borca over Tailscale. **Off by default.**
 
+Both can also show Herdr tasks per bot and project instead of per stage: see [borca-bots-view.md](borca-bots-view.md) (Stages | Bots switch, project filter, bot mapping).
+
 Both only read from Herdr. Borca runs only `herdr-app ls`, `hc get <t> --json`, `hc read <t> --lines N` and, new here, `hc events --json`. Nothing here sends to, kills, labels or otherwise changes a Herdr terminal. The read-only guard in `src/main/task-stages/herdr-commands.ts` refuses any other command.
 
 ## 1. Live desktop board

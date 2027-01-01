@@ -9,6 +9,7 @@ const TOKEN = 'T'.repeat(43)
 function view(over: Partial<WebBoardView> = {}): WebBoardView {
   return {
     enabled: true,
+    bots: null,
     now: 1_000,
     generatedAt: 900,
     stages: [{ id: 'build', label: 'Build' }],
@@ -17,6 +18,7 @@ function view(over: Partial<WebBoardView> = {}): WebBoardView {
         key: 'xy/a',
         game: 'xy',
         task: 'a',
+        taskKey: null,
         machine: null,
         stage: 'build',
         flag: null,

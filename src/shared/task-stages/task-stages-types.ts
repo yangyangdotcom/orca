@@ -1,3 +1,5 @@
+import type { TaskStagesBots } from './task-stages-bots'
+
 export type TaskStage = 'plan' | 'build' | 'review' | 'needs-you' | 'done'
 export const TASK_STAGES: readonly TaskStage[] = ['plan', 'build', 'review', 'needs-you', 'done']
 
@@ -99,6 +101,8 @@ export type TaskStagesSnapshot = {
   linearTargets?: Record<string, TaskStagesLinearTarget>
   /** task-stages.json "board": display-only Workspace board options (board-hide-finished-model.ts). */
   board?: TaskStagesBoardOptions
+  /** Borca Bots view: bot registry and this computer's Herdr machine (task-stages-bots.ts). */
+  bots?: TaskStagesBots
 }
 
 /**

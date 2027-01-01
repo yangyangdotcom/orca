@@ -45,6 +45,7 @@ import {
 import {
   DEFAULT_TASK_STAGES_CONFIG,
   loadTaskStagesConfig,
+  snapshotBots,
   taskStagesConfigPath,
   type TaskStagesConfig
 } from './task-stages-config'
@@ -76,6 +77,8 @@ export type TaskStagesServiceDeps = {
    * null once stop() is called, so the Herdr event stream and the phone board follow it.
    */
   onLiveConfig?: (config: TaskStagesConfig | null) => void
+  /** This computer's host name, for the Bots view's local machine; defaults to os.hostname(). */
+  hostname?: () => string
 }
 
 /** `hc read --lines` for the card's output view, and the most that is returned to the renderer. */
@@ -379,7 +382,8 @@ export class TaskStagesService {
       linearTargets: this.config.herdr.linearTargets,
       claudeAccounts: this.config.claudeAccounts,
       projectClaudeAccount: this.config.projectClaudeAccount,
-      board: this.config.board
+      board: this.config.board,
+      bots: snapshotBots(this.config, this.deps.hostname)
     })
   }
 

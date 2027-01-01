@@ -32,6 +32,8 @@ import {
   sameHiddenCards
 } from './board-hide-finished-model'
 import { useShowHiddenCardsPreference } from './use-board-hide-finished'
+import { useBoardViewPreference } from './use-board-view'
+import { useBotsBoardOverlay } from './use-bots-board-overlay'
 
 const TICK_MS = 5_000
 
@@ -258,7 +260,9 @@ export function useTaskStageAutoWrite(): void {
 
   useEffect(() => followTaskStages(), [])
   useShowHiddenCardsPreference()
+  useBoardViewPreference()
   useHerdrLaneCards(enabled)
+  useBotsBoardOverlay(enabled)
 
   const refsKey = useMemo(() => {
     if (!enabled) {

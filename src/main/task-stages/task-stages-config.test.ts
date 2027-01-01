@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeTaskStagesConfig } from './task-stages-config'
+import { normalizeTaskStagesConfig, snapshotBots } from './task-stages-config'
 
 describe('normalizeTaskStagesConfig', () => {
   it('fills defaults', () => {
@@ -121,5 +121,34 @@ describe('normalizeTaskStagesConfig', () => {
     expect(
       normalizeTaskStagesConfig({ herdr: { workItemLinks: ['x'] } }).herdr.workItemLinks
     ).toEqual({})
+  })
+})
+
+describe('bots', () => {
+  it('seeds the default registry and applies the "bots" block', () => {
+    const plain = normalizeTaskStagesConfig({ enabled: true })
+    expect(plain.bots.bots.map((b) => b.id)).toContain('mayou')
+    const custom = normalizeTaskStagesConfig({
+      bots: { localMachine: 'macbook', list: [{ id: 'vision', remove: true }] }
+    })
+    expect(custom.bots.localMachine).toBe('macbook')
+    expect(custom.bots.bots.some((b) => b.id === 'vision')).toBe(false)
+  })
+
+  it('snapshotBots resolves this computer from config, else the host name, never throws', () => {
+    const config = normalizeTaskStagesConfig({})
+    expect(snapshotBots(config, () => 'DESKTOP-DR4BFHS')).toMatchObject({
+      localMachine: 'desktop',
+      localMachineSource: 'hostname'
+    })
+    const failing = (): string => {
+      throw new Error('no host name')
+    }
+    expect(snapshotBots(config, failing)).toMatchObject({
+      localMachine: null,
+      localMachineSource: 'unknown'
+    })
+    const pinned = normalizeTaskStagesConfig({ bots: { localMachine: 'mac-mini' } })
+    expect(snapshotBots(pinned, () => 'DESKTOP-DR4BFHS').localMachine).toBe('mac-mini')
   })
 })

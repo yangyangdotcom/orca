@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { TaskStage, TaskStagesSnapshot } from '../../../shared/task-stages/task-stages-types'
 import type { ResolvedStageIds, TaskStageCardModel } from './task-stage-card-model'
 import { NO_HIDDEN_CARDS, type BoardHiddenCards } from './board-hide-finished-model'
+import { DEFAULT_BOARD_VIEW, type BoardView } from './bots-board-model'
 
 type TaskStagesState = {
   snapshot: TaskStagesSnapshot | null
@@ -16,6 +17,10 @@ type TaskStagesState = {
   hiddenWorktreeCount: number
   /** The header's show-all toggle, persisted per Orca profile. */
   showHiddenCards: boolean
+  /** Borca Bots view: Stages or Bots, persisted per Orca profile. */
+  boardView: BoardView
+  /** Bots view project filter as remembered (project id, "all" or "unassigned"); null = first. */
+  botsSelection: string | null
 }
 
 export const useTaskStagesStore = create<TaskStagesState>(() => ({
@@ -26,7 +31,9 @@ export const useTaskStagesStore = create<TaskStagesState>(() => ({
   localOverrides: {},
   hiddenCards: NO_HIDDEN_CARDS,
   hiddenWorktreeCount: 0,
-  showHiddenCards: false
+  showHiddenCards: false,
+  boardView: DEFAULT_BOARD_VIEW,
+  botsSelection: null
 }))
 
 let followers = 0

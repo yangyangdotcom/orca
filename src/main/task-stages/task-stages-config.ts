@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { hostname } from 'node:os'
 import { join } from 'node:path'
 import {
   DEFAULT_ROLE_SUFFIXES,
@@ -16,6 +17,13 @@ import {
   parseProjectClaudeAccount,
   type TaskStagesClaudeAccount
 } from '../../shared/task-stages/task-stages-claude-account'
+import {
+  DEFAULT_BOTS_CONFIG,
+  parseBotsConfig,
+  resolveTaskStagesBots,
+  type TaskStagesBots,
+  type TaskStagesBotsConfig
+} from '../../shared/task-stages/task-stages-bots'
 import {
   DEFAULT_HC_COMMAND,
   DEFAULT_HC_READ_LINES,
@@ -83,6 +91,8 @@ export type TaskStagesConfig = {
   board: TaskStagesBoardOptions
   /** Read-only phone board over Tailscale; off by default (docs/borca-live-board.md). */
   webBoard: TaskStagesWebBoardConfig
+  /** Bots view registry: seeded defaults plus "bots" overrides (docs/borca-bots-view.md). */
+  bots: TaskStagesBotsConfig
 }
 
 export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
@@ -126,7 +136,8 @@ export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
   claudeAccounts: {},
   projectClaudeAccount: {},
   board: { hideFinishedAfterHours: DEFAULT_HIDE_FINISHED_AFTER_HOURS },
-  webBoard: DEFAULT_WEB_BOARD_CONFIG
+  webBoard: DEFAULT_WEB_BOARD_CONFIG,
+  bots: DEFAULT_BOTS_CONFIG
 }
 
 type Raw = Record<string, unknown>
@@ -263,7 +274,8 @@ export function normalizeTaskStagesConfig(rawValue: unknown): TaskStagesConfig {
     claudeAccounts: parseClaudeAccounts(raw.claudeAccounts),
     projectClaudeAccount: parseProjectClaudeAccount(raw.projectClaudeAccount),
     board: normalizeBoard(raw.board),
-    webBoard: normalizeWebBoardConfig(raw.webBoard)
+    webBoard: normalizeWebBoardConfig(raw.webBoard),
+    bots: parseBotsConfig(raw.bots)
   }
 }
 
@@ -279,4 +291,18 @@ export async function loadTaskStagesConfig(profileDir: string): Promise<TaskStag
   } catch {
     return DEFAULT_TASK_STAGES_CONFIG
   }
+}
+
+/** The snapshot's Bots view registry; this computer's Herdr name comes from config or the host name. */
+export function snapshotBots(
+  config: TaskStagesConfig,
+  readHostname: () => string = hostname
+): TaskStagesBots {
+  let name: string | null = null
+  try {
+    name = readHostname()
+  } catch {
+    // No host name: the registry still works, local spaces match by unique space name.
+  }
+  return resolveTaskStagesBots(config.bots, name)
 }

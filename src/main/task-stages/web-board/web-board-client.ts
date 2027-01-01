@@ -1,20 +1,32 @@
 /**
  * The phone board's script, served as /app.js. Plain ES5-ish JavaScript so old mobile browsers
  * run it; it builds the DOM with textContent only (no innerHTML), so card text cannot inject
- * markup. Read-only: the only requests are GET /events (SSE) and GET /api/tab.
+ * markup. Read-only: the only requests are GET /events (SSE) and GET /api/tab. The Stages | Bots
+ * view and the Bots project filter are remembered in localStorage (docs/borca-bots-view.md).
  *
  * Kept as a raw string: no backticks or dollar-brace sequences may appear in it.
  */
 export const WEB_BOARD_CLIENT_JS = String.raw`(function () {
   'use strict';
   var STORE = 'borca.board.showHidden';
+  var VIEW_STORE = 'borca.board.view';
+  var PROJECT_STORE = 'borca.board.project';
   var OUTPUT_LINES = 12;
-  var state = { view: null, offset: 0, open: {}, selected: {}, output: {}, showHidden: false };
-  try { state.showHidden = localStorage.getItem(STORE) === '1'; } catch (e) {}
+  var LANE_STATE = { 'needs-you': 'Needs you', working: 'Working', idle: 'Idle', 'no-task': 'No task' };
+  var state = { view: null, offset: 0, open: {}, selected: {}, output: {}, showHidden: false,
+    mode: 'bots', project: null, laneOpen: {} };
+  try {
+    state.showHidden = localStorage.getItem(STORE) === '1';
+    state.mode = localStorage.getItem(VIEW_STORE) === 'stages' ? 'stages' : 'bots';
+    state.project = localStorage.getItem(PROJECT_STORE);
+  } catch (e) {}
 
   var board = document.getElementById('board');
   var conn = document.getElementById('conn');
   var toggle = document.getElementById('toggle-hidden');
+  var controls = document.getElementById('controls');
+  var viewToggle = document.getElementById('view-toggle');
+  var projectsNav = document.getElementById('projects');
 
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -74,8 +86,13 @@ export const WEB_BOARD_CLIENT_JS = String.raw`(function () {
     }
   }
 
-  function renderCard(card, inAttention) {
-    var wrap = el('div', 'card' + (card.attention ? ' attn' : '') + (card.hidden ? ' dim' : ''));
+  function localMachine() {
+    var bots = state.view && state.view.bots;
+    return (bots && bots.localMachine) || 'desktop';
+  }
+
+  function renderCard(card, inAttention, compact) {
+    var wrap = el('div', 'card' + (card.attention ? ' attn' : '') + (card.hidden ? ' dim' : '') + (compact ? ' compact' : ''));
     wrap.setAttribute('data-key', card.key);
     var head = el('button', 'head');
     head.type = 'button';
@@ -84,11 +101,11 @@ export const WEB_BOARD_CLIENT_JS = String.raw`(function () {
     var row = el('div', 'row');
     if (card.game) { row.appendChild(el('span', 'chip', card.game)); }
     row.appendChild(el('span', 'title', card.task));
-    row.appendChild(el('span', 'chip', card.machine || 'desktop'));
+    row.appendChild(el('span', 'chip', card.machine || localMachine()));
     var flag = flagText(card.flag);
     if (flag) { row.appendChild(el('span', 'flag' + (card.flag.kind === 'offline' ? ' offline' : ''), flag)); }
     head.appendChild(row);
-    if (card.activity) { head.appendChild(el('div', 'activity', card.activity)); }
+    if (card.activity && (!compact || state.open[card.key])) { head.appendChild(el('div', 'activity', card.activity)); }
     var meta = el('div', 'meta');
     var parts = [];
     if (inAttention) { parts.push(document.createTextNode(stageLabel(card.stage))); }
@@ -125,12 +142,119 @@ export const WEB_BOARD_CLIENT_JS = String.raw`(function () {
     return wrap;
   }
 
+  function sections() { return (state.view && state.view.bots && state.view.bots.sections) || []; }
+  function selection() {
+    var list = sections();
+    var p = state.project;
+    if (p === 'all' || p === 'unassigned') { return p; }
+    for (var i = 0; i < list.length; i += 1) { if (list[i].id === p) { return p; } }
+    return list.length > 0 ? list[0].id : 'all';
+  }
+  function segButton(label, attr, value, pressed, badge) {
+    var b = el('button', 'btn seg-btn', label);
+    b.type = 'button';
+    b.setAttribute(attr, value);
+    b.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+    if (badge) { b.appendChild(el('span', 'badge', badge)); }
+    return b;
+  }
+  function renderControls() {
+    var bots = state.view && state.view.enabled && state.view.bots;
+    controls.hidden = !bots;
+    if (!bots) { return; }
+    viewToggle.textContent = '';
+    viewToggle.appendChild(segButton('Stages', 'data-view', 'stages', state.mode === 'stages'));
+    viewToggle.appendChild(segButton('Bots', 'data-view', 'bots', state.mode === 'bots'));
+    projectsNav.textContent = '';
+    projectsNav.hidden = state.mode !== 'bots';
+    if (state.mode !== 'bots') { return; }
+    var current = selection();
+    bots.sections.forEach(function (section) {
+      projectsNav.appendChild(segButton(section.name, 'data-project', section.id, current === section.id, section.needsYou > 0 ? String(section.needsYou) : null));
+    });
+    projectsNav.appendChild(segButton('All', 'data-project', 'all', current === 'all'));
+    if (bots.unassigned.total > 0 || current === 'unassigned') {
+      projectsNav.appendChild(segButton('Unassigned ' + bots.unassigned.total, 'data-project', 'unassigned', current === 'unassigned'));
+    }
+  }
+
+  function renderLane(lane, parent) {
+    var urgent = lane.state === 'needs-you' || lane.state === 'working';
+    var open = state.laneOpen[lane.id] === undefined ? urgent : state.laneOpen[lane.id];
+    var wrap = el('section', 'lane lane-' + lane.state);
+    wrap.setAttribute('data-lane-id', lane.id);
+    var head = el('button', 'lane-head');
+    head.type = 'button';
+    head.setAttribute('data-lane', lane.id);
+    head.setAttribute('aria-expanded', open ? 'true' : 'false');
+    head.appendChild(el('span', 'lane-name', lane.name));
+    head.appendChild(el('span', 'lane-state', LANE_STATE[lane.state] || lane.state));
+    var meta = el('span', 'lane-meta');
+    var cards = state.showHidden ? lane.all : lane.visible;
+    var count = cards.current.length + cards.others.length;
+    var parts = [];
+    if (lane.since !== null && lane.since !== undefined && lane.state !== 'no-task') {
+      var since = el('span', '');
+      since.setAttribute('data-since', String(lane.since));
+      since.setAttribute('data-state-name', '');
+      since.textContent = elapsed(serverNow() - lane.since);
+      parts.push(since);
+    }
+    if (count > 0) { parts.push(document.createTextNode(count + (count === 1 ? ' task' : ' tasks'))); }
+    if (cards.hiddenCount > 0) { parts.push(document.createTextNode(cards.hiddenCount + ' hidden')); }
+    for (var i = 0; i < parts.length; i += 1) {
+      if (i > 0) { meta.appendChild(document.createTextNode(' · ')); }
+      meta.appendChild(parts[i]);
+    }
+    head.appendChild(meta);
+    wrap.appendChild(head);
+    if (open) {
+      var body = el('div', 'lane-body');
+      cards.current.forEach(function (key) { var c = findCard(key); if (c) { body.appendChild(renderCard(c, true, false)); } });
+      cards.others.forEach(function (key) { var c = findCard(key); if (c) { body.appendChild(renderCard(c, true, true)); } });
+      if (count === 0) {
+        body.appendChild(el('p', 'lane-empty', lane.total > 0 ? 'Only finished or idle tasks (hidden).' : 'No open task.'));
+      }
+      wrap.appendChild(body);
+    }
+    parent.appendChild(wrap);
+  }
+
+  function renderBots(view) {
+    var current = selection();
+    var bots = view.bots;
+    var list = current === 'all' ? bots.sections : current === 'unassigned' ? [] : bots.sections.filter(function (s) { return s.id === current; });
+    var hidden = 0;
+    list.forEach(function (section) {
+      if (current === 'all') {
+        board.appendChild(el('h2', 'section' + (section.needsYou > 0 ? ' attn' : ''), section.name + (section.needsYou > 0 ? ' · ' + section.needsYou + ' need you' : '')));
+      } else if (section.needsYou > 0) {
+        board.appendChild(el('h2', 'section attn', section.needsYou + ' need you'));
+      }
+      section.lanes.forEach(function (lane) { hidden += lane.visible.hiddenCount; renderLane(lane, board); });
+    });
+    if ((current === 'all' && bots.unassigned.total > 0) || current === 'unassigned') {
+      board.appendChild(el('h2', 'section', 'Unassigned (no project)'));
+      hidden += bots.unassigned.visible.hiddenCount;
+      renderLane(bots.unassigned, board);
+    }
+    return hidden;
+  }
+
   function render() {
     var view = state.view;
     var scrollY = window.scrollY;
     board.textContent = '';
+    renderControls();
     if (!view) { board.appendChild(el('p', 'empty', 'Loading…')); return; }
     if (!view.enabled) { board.appendChild(el('p', 'empty', 'Task stages are turned off on the desktop.')); return; }
+    if (state.mode === 'bots' && view.bots) {
+      var hiddenBots = renderBots(view);
+      toggle.textContent = state.showHidden ? 'Hide finished' : (hiddenBots > 0 ? 'Show ' + hiddenBots + ' hidden' : 'Show hidden');
+      toggle.setAttribute('aria-pressed', state.showHidden ? 'true' : 'false');
+      window.scrollTo(0, scrollY);
+      return;
+    }
     var visible = [];
     var hiddenCount = 0;
     for (var i = 0; i < view.cards.length; i += 1) {
@@ -192,10 +316,15 @@ export const WEB_BOARD_CLIENT_JS = String.raw`(function () {
 
   board.addEventListener('click', function (event) {
     var target = event.target;
-    while (target && target !== board && !target.hasAttribute('data-card') && !target.hasAttribute('data-tab') && !target.hasAttribute('data-refresh')) {
+    while (target && target !== board && !target.hasAttribute('data-card') && !target.hasAttribute('data-tab') && !target.hasAttribute('data-refresh') && !target.hasAttribute('data-lane')) {
       target = target.parentNode;
     }
     if (!target || target === board) { return; }
+    if (target.hasAttribute('data-lane')) {
+      state.laneOpen[target.getAttribute('data-lane')] = target.getAttribute('aria-expanded') !== 'true';
+      render();
+      return;
+    }
     if (target.hasAttribute('data-refresh')) { loadOutput(target.getAttribute('data-refresh')); return; }
     if (target.hasAttribute('data-tab')) {
       var key = target.getAttribute('data-for');
@@ -213,6 +342,23 @@ export const WEB_BOARD_CLIENT_JS = String.raw`(function () {
     render();
   });
 
+  controls.addEventListener('click', function (event) {
+    var target = event.target;
+    while (target && target !== controls && !target.hasAttribute('data-view') && !target.hasAttribute('data-project')) {
+      target = target.parentNode;
+    }
+    if (!target || target === controls) { return; }
+    if (target.hasAttribute('data-view')) {
+      state.mode = target.getAttribute('data-view') === 'stages' ? 'stages' : 'bots';
+      try { localStorage.setItem(VIEW_STORE, state.mode); } catch (e) {}
+    } else {
+      state.project = target.getAttribute('data-project');
+      try { localStorage.setItem(PROJECT_STORE, state.project); } catch (e) {}
+    }
+    render();
+    window.scrollTo(0, 0);
+  });
+
   toggle.addEventListener('click', function () {
     state.showHidden = !state.showHidden;
     try { localStorage.setItem(STORE, state.showHidden ? '1' : '0'); } catch (e) {}
@@ -223,7 +369,8 @@ export const WEB_BOARD_CLIENT_JS = String.raw`(function () {
     var spans = board.querySelectorAll('[data-since]');
     for (var i = 0; i < spans.length; i += 1) {
       var since = Number(spans[i].getAttribute('data-since'));
-      spans[i].textContent = spans[i].getAttribute('data-state-name') + ' ' + elapsed(serverNow() - since);
+      var name = spans[i].getAttribute('data-state-name');
+      spans[i].textContent = (name ? name + ' ' : '') + elapsed(serverNow() - since);
     }
   }, 1000);
 

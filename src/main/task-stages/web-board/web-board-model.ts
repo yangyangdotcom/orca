@@ -5,6 +5,18 @@ import {
   type BoardHideReason
 } from '../../../shared/task-stages/task-stages-board-hide'
 import {
+  botCardSignal,
+  buildBotBoard,
+  orderLanesByUrgency,
+  splitTaskKey,
+  type BotLane,
+  type BotLaneState
+} from '../../../shared/task-stages/task-stages-bot-board'
+import type {
+  LocalMachineSource,
+  TaskStagesBots
+} from '../../../shared/task-stages/task-stages-bots'
+import {
   DEFAULT_APPROVAL_PATTERNS,
   decideTaskFlag,
   decideTaskStage
@@ -40,6 +52,8 @@ export type WebBoardCard = {
   key: string
   game: string
   task: string
+  /** Linear key at the start of the task name ("ZHY-81"), kept for the Bots view. */
+  taskKey: string | null
   /** Herdr machine; null = the desktop itself. */
   machine: string | null
   stage: TaskStage
@@ -56,8 +70,41 @@ export type WebBoardCard = {
   tabs: WebBoardTab[]
 }
 
+/** Card keys of one lane, for the page's current "hide finished" choice. */
+export type WebBotLaneCards = { current: string[]; others: string[]; hiddenCount: number }
+
+/** One bot lane of the Bots view; cards are referenced by key into WebBoardView.cards. */
+export type WebBotLane = {
+  id: string
+  name: string
+  state: BotLaneState
+  since: number | null
+  needsYou: number
+  total: number
+  /** While hiding finished cards, and while showing them. */
+  visible: WebBotLaneCards
+  all: WebBotLaneCards
+}
+
+export type WebBotSection = {
+  id: string
+  name: string
+  needsYou: number
+  /** Needs Ben first, then working, then idle, then no task. */
+  lanes: WebBotLane[]
+}
+
+export type WebBoardBots = {
+  localMachine: string | null
+  localMachineSource: LocalMachineSource
+  sections: WebBotSection[]
+  unassigned: WebBotLane
+}
+
 export type WebBoardView = {
   enabled: boolean
+  /** Bots view grouping (shared with the desktop board); null without a registry. */
+  bots: WebBoardBots | null
   /** Server clock when built, so the phone ticks elapsed times without trusting its own clock. */
   now: number
   generatedAt: number
@@ -100,7 +147,14 @@ export class WebBoardModel {
     const stages = TASK_STAGES.map((id) => ({ id, label: STAGE_LABELS[id] }))
     if (!snapshot?.enabled) {
       this.stages.clear()
-      return { enabled: false, now, generatedAt: snapshot?.generatedAt ?? now, stages, cards: [] }
+      return {
+        enabled: false,
+        bots: null,
+        now,
+        generatedAt: snapshot?.generatedAt ?? now,
+        stages,
+        cards: []
+      }
     }
     const patterns = approvalPatterns(snapshot.approvalPhrases)
     const hideOptions = {
@@ -140,6 +194,7 @@ export class WebBoardModel {
         key: task.key,
         game: task.game,
         task: task.task,
+        taskKey: splitTaskKey(task.task).key,
         machine: task.machine ?? null,
         stage,
         flag,
@@ -166,7 +221,65 @@ export class WebBoardModel {
         this.stages.delete(key)
       }
     }
-    return { enabled: true, now, generatedAt: snapshot.generatedAt, stages, cards }
+    return {
+      enabled: true,
+      bots: snapshot.bots ? webBoardBots(cards, snapshot.bots) : null,
+      now,
+      generatedAt: snapshot.generatedAt,
+      stages,
+      cards
+    }
+  }
+}
+
+function laneCards(lane: BotLane<WebBoardCard>): WebBotLaneCards {
+  return {
+    current: lane.current.map((c) => c.key),
+    others: lane.others.map((c) => c.key),
+    hiddenCount: lane.hiddenCount
+  }
+}
+
+function webLane(hiding: BotLane<WebBoardCard>, showing: BotLane<WebBoardCard>): WebBotLane {
+  return {
+    id: hiding.id,
+    name: hiding.name,
+    state: hiding.state,
+    since: hiding.since,
+    needsYou: hiding.needsYouCount,
+    total: hiding.all.length,
+    visible: laneCards(hiding),
+    all: laneCards(showing)
+  }
+}
+
+/** The Bots view for the phone, from the same shared grouping the desktop board uses. */
+export function webBoardBots(cards: readonly WebBoardCard[], bots: TaskStagesBots): WebBoardBots {
+  const signal = (card: WebBoardCard) =>
+    botCardSignal(
+      {
+        stage: card.stage,
+        flag: card.flag,
+        tabs: card.tabs.map((t) => ({ state: t.state, stateSince: t.since }))
+      },
+      card.hidden !== null
+    )
+  const hiding = buildBotBoard(cards, bots, signal, { showHidden: false })
+  const showing = buildBotBoard(cards, bots, signal, { showHidden: true })
+  return {
+    localMachine: bots.localMachine,
+    localMachineSource: bots.localMachineSource,
+    sections: hiding.sections.map((section, i) => {
+      const lanes = section.lanes.map((lane, j) => webLane(lane, showing.sections[i]!.lanes[j]!))
+      const order = orderLanesByUrgency(section.lanes).map((lane) => lane.id)
+      return {
+        id: section.project.id,
+        name: section.project.name,
+        needsYou: section.needsYouCount,
+        lanes: order.map((id) => lanes.find((lane) => lane.id === id)!)
+      }
+    }),
+    unassigned: webLane(hiding.unassigned, showing.unassigned)
   }
 }
 

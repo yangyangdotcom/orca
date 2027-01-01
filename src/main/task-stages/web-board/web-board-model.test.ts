@@ -4,7 +4,11 @@ import type {
   TaskStageTaskSnapshot,
   TaskStagesSnapshot
 } from '../../../shared/task-stages/task-stages-types'
-import { WebBoardModel, webBoardTerminals } from './web-board-model'
+import {
+  DEFAULT_BOTS_CONFIG,
+  resolveTaskStagesBots
+} from '../../../shared/task-stages/task-stages-bots'
+import { WebBoardModel, webBoardTerminals, type WebBoardView } from './web-board-model'
 
 const HOUR = 60 * 60_000
 const NOW = 100 * HOUR
@@ -145,5 +149,100 @@ describe('WebBoardModel', () => {
     const view = new WebBoardModel().build(snapshot([task({})], { enabled: false }), NOW)
     expect(view).toMatchObject({ enabled: false, cards: [] })
     expect(new WebBoardModel().build(null, NOW).enabled).toBe(false)
+  })
+
+  it('has no Bots view without a registry', () => {
+    expect(new WebBoardModel().build(snapshot([task({})]), NOW).bots).toBeNull()
+  })
+})
+
+describe('WebBoardModel Bots view', () => {
+  const bots = resolveTaskStagesBots({ ...DEFAULT_BOTS_CONFIG, localMachine: 'desktop' }, null)
+  const herdr = (key: string, over: Partial<TaskStageTaskSnapshot> = {}) => {
+    const slash = key.indexOf('/')
+    const head = key.slice(0, slash)
+    const machine = head.includes(':') ? head.slice(0, head.indexOf(':')) : null
+    const game = head.includes(':') ? head.slice(head.indexOf(':') + 1) : head
+    return task({ key, game, machine, task: key.slice(slash + 1), ...over })
+  }
+  const build = (tasks: TaskStageTaskSnapshot[]): WebBoardView =>
+    new WebBoardModel().build(snapshot(tasks, { bots, overrides: { 'lele/done': 'done' } }), NOW)
+  const section = (view: WebBoardView, id: string) => view.bots!.sections.find((s) => s.id === id)!
+  const lane = (view: WebBoardView, id: string) =>
+    view.bots!.sections.flatMap((s) => s.lanes).find((l) => l.id === id)!
+
+  const view = build([
+    herdr('mayou/brade', { sessions: [session({ state: 'permission', stateSince: NOW - 5_000 })] }),
+    herdr('mayou/older', {
+      sessions: [session({ id: 't9', state: 'idle', stateSince: NOW - 9 * HOUR })]
+    }),
+    herdr('lele/ZHY-81-longyan01-rules', {
+      sessions: [session({ id: 't2', stateSince: NOW - 60_000 })]
+    }),
+    herdr('lele/done', { sessions: [session({ id: 't3', state: 'done' })] }),
+    herdr('macbook:duricor/emc', { sessions: [session({ id: 'macbook/t4', state: 'idle' })] }),
+    herdr('laptop:cloud_poker_ai/old', {
+      sessions: [session({ id: 'laptop/t5', state: 'idle' })]
+    }),
+    herdr('User/scratch', { sessions: [session({ id: 't6', state: 'idle' })] })
+  ])
+
+  it('groups the phone cards by project and bot with the shared model', () => {
+    expect(view.bots!.localMachine).toBe('desktop')
+    expect(view.bots!.sections.map((s) => s.id)).toEqual(['zhy', 'duricor', 'ditlo', 'whippets'])
+    expect(lane(view, 'mayou')).toMatchObject({
+      state: 'needs-you',
+      needsYou: 1,
+      total: 2,
+      since: NOW - 5_000,
+      visible: { current: ['mayou/brade'], others: ['mayou/older'], hiddenCount: 0 }
+    })
+    expect(lane(view, 'duricor').visible.current).toEqual(['macbook:duricor/emc'])
+    expect(
+      view.bots!.unassigned.visible.current.length + view.bots!.unassigned.visible.others.length
+    ).toBe(2)
+    expect(view.cards.find((c) => c.key === 'lele/ZHY-81-longyan01-rules')?.taskKey).toBe('ZHY-81')
+  })
+
+  it('keeps both hide variants so the page toggle needs no grouping logic', () => {
+    expect(lane(view, 'lele').visible).toEqual({
+      current: ['lele/ZHY-81-longyan01-rules'],
+      others: [],
+      hiddenCount: 1
+    })
+    expect(lane(view, 'lele').all).toEqual({
+      current: ['lele/ZHY-81-longyan01-rules'],
+      others: ['lele/done'],
+      hiddenCount: 0
+    })
+  })
+
+  it('orders lanes for the phone: needs you, working, idle, then no task', () => {
+    expect(section(view, 'zhy').lanes.map((l) => [l.id, l.state])).toEqual([
+      ['mayou', 'needs-you'],
+      ['lele', 'working'],
+      ['zhy', 'no-task'],
+      ['fanqie', 'no-task'],
+      ['xiaoyao', 'no-task'],
+      ['zhangxin', 'no-task'],
+      ['jinbaolai', 'no-task'],
+      ['vision', 'no-task']
+    ])
+    expect(section(view, 'zhy').needsYou).toBe(1)
+  })
+
+  it('never puts one project’s cards in another project’s section', () => {
+    const projectOf = (key: string) =>
+      view.bots!.sections.find((s) =>
+        s.lanes.some((l) => [...l.all.current, ...l.all.others].includes(key))
+      )?.id
+    expect(projectOf('mayou/brade')).toBe('zhy')
+    expect(projectOf('macbook:duricor/emc')).toBe('duricor')
+    expect(projectOf('laptop:cloud_poker_ai/old')).toBeUndefined()
+    expect(projectOf('User/scratch')).toBeUndefined()
+    for (const s of view.bots!.sections) {
+      const keys = s.lanes.flatMap((l) => [...l.all.current, ...l.all.others])
+      expect(new Set(keys).size).toBe(keys.length)
+    }
   })
 })

@@ -28,6 +28,10 @@ export const WEB_BOARD_HTML = `<!doctype html>
   <h1>Borca Board</h1>
   <span id="conn" class="conn" data-state="connecting">connecting</span>
   <button id="toggle-hidden" class="toggle" type="button" aria-pressed="false">Show hidden</button>
+  <nav id="controls" class="controls" aria-label="Board view" hidden>
+    <div id="view-toggle" class="seg"></div>
+    <div id="projects" class="seg scroll"></div>
+  </nav>
 </header>
 <main id="board" aria-live="polite"><p class="empty">Loading…</p></main>
 <footer class="foot">Read-only view of the Workspace board. Nothing here can change Herdr.</footer>
@@ -47,7 +51,7 @@ export const WEB_BOARD_CSS = `
 html, body { margin: 0; background: var(--bg); color: var(--fg);
   font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-.top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px;
+.top { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 10px 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .top h1 { margin: 0; font-size: 17px; flex: 1; }
 .conn { font-size: 12px; color: var(--muted); }
@@ -82,6 +86,27 @@ pre.out { margin: 6px 0 0; max-height: 45vh; overflow: auto; white-space: pre-wr
   border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .err { color: var(--bad); font-size: 13px; }
 .empty { color: var(--muted); text-align: center; margin-top: 32px; }
+.controls { flex-basis: 100%; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.controls[hidden], .seg[hidden] { display: none; }
+.seg { display: flex; gap: 6px; min-width: 0; max-width: 100%; }
+.seg.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+.seg-btn { flex: none; white-space: nowrap; }
+.seg-btn[aria-pressed="true"] { border-color: var(--work); color: var(--work); font-weight: 600; }
+.badge { display: inline-block; margin-left: 5px; min-width: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--warn); color: var(--bg); font-size: 11px; font-weight: 700; text-align: center; }
+.lane { margin: 8px 0; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow: hidden; }
+.lane-needs-you { border-color: var(--warn); }
+.lane-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; width: 100%; text-align: left;
+  font: inherit; color: inherit; background: var(--card); border: 0; padding: 9px 12px; }
+.lane-name { font-weight: 700; }
+.lane-state { font-size: 12px; font-weight: 600; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
+.lane-needs-you .lane-state { color: var(--warn); border-color: var(--warn); }
+.lane-working .lane-state { color: var(--work); border-color: var(--work); }
+.lane-meta { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lane-body { padding: 2px 8px 6px; }
+.lane-empty { margin: 6px 4px; font-size: 13px; color: var(--muted); }
+.card.compact .head { padding: 7px 12px; }
+.card.compact .title { font-weight: 500; }
 .foot { color: var(--muted); font-size: 11px; text-align: center; padding: 0 12px 16px; }
 `
 
