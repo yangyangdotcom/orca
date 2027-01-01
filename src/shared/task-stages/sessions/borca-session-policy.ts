@@ -9,7 +9,12 @@ import { accountPathsEqual, normalizeAccountPath } from '../task-stages-claude-a
 export type SessionPolicyRefusal = {
   ok: false
   /** Stable code for the API ("forbidden" family). */
-  code: 'machine-not-allowed' | 'cwd-not-allowed' | 'account-refused' | 'model-not-allowed'
+  code:
+    | 'machine-not-allowed'
+    | 'cwd-not-allowed'
+    | 'account-refused'
+    | 'model-not-allowed'
+    | 'trust-not-allowed'
   message: string
 }
 

@@ -36,16 +36,21 @@ export type ReserveSessionInput = {
 }
 
 export type SessionPatch = Partial<
-  Pick<StoreSession, 'terminal' | 'claudeSessionId' | 'status' | 'closedAt' | 'closeReason'>
+  Pick<
+    StoreSession,
+    'terminal' | 'claudeSessionId' | 'status' | 'closedAt' | 'closeReason' | 'folderTrust'
+  >
 >
 
-const PATCH_KEYS: readonly (keyof SessionPatch)[] = [
+export const SESSION_PATCH_KEYS: readonly (keyof SessionPatch)[] = [
   'terminal',
   'claudeSessionId',
   'status',
   'closedAt',
-  'closeReason'
+  'closeReason',
+  'folderTrust'
 ]
+const PATCH_KEYS = SESSION_PATCH_KEYS
 
 /** Changes made by Borca itself (terminal exited, Claude session id learned) carry this actor. */
 export const BORCA_SYSTEM_ACTOR = 'borca'
@@ -206,7 +211,9 @@ export function patchStoreSession(
   }
   const { task, session } = found
   const updated: StoreSession = { ...session, ...patch }
-  const changed = PATCH_KEYS.filter((k) => k in patch && session[k] !== updated[k])
+  const changed = PATCH_KEYS.filter(
+    (k) => k in patch && JSON.stringify(session[k] ?? null) !== JSON.stringify(updated[k] ?? null)
+  )
   if (changed.length === 0) {
     return { file: state.file, events: [], task, session }
   }

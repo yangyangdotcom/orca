@@ -67,6 +67,19 @@ export type StoreSession = {
   /** Why it closed or failed ("closed by bot:mayou", "terminal exited", an error). */
   closeReason: string | null
   by: string
+  /** `--trust-folder`: the cwd Borca pre-trusted in the session account's Claude config. */
+  folderTrust?: StoreFolderTrust | null
+}
+
+export type StoreFolderTrust = {
+  folder: string
+  account: string
+  /** The Claude config file written (the account's, on the session's machine). */
+  configFile: string
+  /** granted / unchanged (already trusted) / missing-config / locked / unreadable. */
+  outcome: string
+  at: string
+  by: string
 }
 
 /** Where an imported task came from; the import is idempotent by workspace + issue id. */

@@ -7,6 +7,7 @@ import type { TaskStore } from '../task-store/task-store'
 import type { BorcaSessionsConfig } from './borca-sessions-config'
 import type { BorcaTerminalPort } from './borca-terminal-port'
 import type { AccountProbe } from './borca-session-account'
+import type { FolderTrustWriter } from './borca-session-trust'
 
 /** Shapes shared by the Borca session runtime, its start checks and the task API. */
 
@@ -56,6 +57,8 @@ export type SessionView = {
   live: StoreSessionLive
   /** Set while the session waits on something only Ben answers (the folder-trust prompt). */
   blocked?: { reason: 'trust'; message: string }
+  /** Set when the start pre-trusted the cwd (--trust-folder). */
+  folderTrust?: StoreSession['folderTrust']
 }
 
 export type PingRequest = {
@@ -87,6 +90,8 @@ export type SessionRuntimeDeps = {
   sleep?: (ms: number) => Promise<void>
   /** Where each account's Claude login lives and which login it is (tests inject a fake). */
   accounts?: AccountProbe
+  /** --trust-folder's writer (Orca's Claude trust writer; tests inject a fake). */
+  trustFolder?: FolderTrustWriter
   /** Poll interval for screen-only states (shell prompt, usage limit without a hook). */
   pollMs?: number
 }

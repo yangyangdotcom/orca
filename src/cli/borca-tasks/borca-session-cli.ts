@@ -12,7 +12,7 @@ export const BORCA_SESSION_USAGE = `Usage: orca borca-task session <command> --a
 Commands:
   start  <task> --cwd <existing dir> --role <role> --key <key>
          [--prompt-file <f> | --prompt <t>] [--model <m>] [--slug <s>] [--machine <m>]
-         [--backend borca|herdr]
+         [--backend borca|herdr] [--trust-folder]
   list   [--task <id>] [--all] [--project <p>]
   get    <session>
   read   <session> [--lines N]
@@ -106,6 +106,9 @@ const HANDLERS: Record<string, (ctx: SessionCtx) => Promise<string>> = {
     const prompt = ctx.text('prompt')
     if (prompt !== undefined) {
       body.prompt = prompt
+    }
+    if (ctx.bool('trust-folder')) {
+      body.trustFolder = true
     }
     for (const required of ['key', 'role', 'cwd']) {
       if (!body[required]) {

@@ -18,6 +18,7 @@ import { spacesForPaths } from '../task-stages-claude-account-spawn'
 import type { BorcaSessionBackend } from './borca-sessions-config'
 import type { BorcaTerminalPort } from './borca-terminal-port'
 import type { AccountProbe } from './borca-session-account'
+import { checkTrustFolder } from './borca-session-trust'
 import { HERDR_HINT, invalid, refusal, unavailable } from './borca-session-errors'
 import type {
   SessionRuntimeConfig,
@@ -174,6 +175,15 @@ export async function planSessionStart(
   const modelRefusal = checkSessionModel(project, policy, input.model)
   if (modelRefusal) {
     throw refusal(modelRefusal)
+  }
+  if (input.trustFolder) {
+    const trustRefusal = checkTrustFolder(
+      { project, machine, realCwd, realRoots },
+      ctx.accounts.homeDir()
+    )
+    if (trustRefusal) {
+      throw refusal(trustRefusal)
+    }
   }
   const slug = sessionSlug(input.slug ?? task.title)
   const title = sessionTitle(task.id, bot, slug, input.role)

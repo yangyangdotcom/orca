@@ -103,7 +103,8 @@ const BOOL_FLAGS = new Set([
   'dry-run',
   'offline',
   'all',
-  'help'
+  'help',
+  'trust-folder'
 ])
 const REPEATABLE = new Set(['pr', 'remove-pr'])
 

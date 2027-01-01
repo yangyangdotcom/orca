@@ -37,6 +37,7 @@ import { BorcaSendGuard } from './borca-send-guard'
 import { planSessionStart, type SessionStartPlan } from './borca-session-start'
 import type { SessionRuntimeDeps, SessionView, StartSessionInput } from './borca-session-types'
 import { blockedField, sessionView, type BlockedField } from './borca-session-view'
+import { DEFAULT_TRUST_WRITER, preTrustFolder } from './borca-session-trust'
 import {
   DEFAULT_ACCOUNT_PROBE,
   SESSION_ENV_TO_DELETE,
@@ -217,6 +218,10 @@ export class BorcaSessionRuntime {
     const session = reserved.session
     const launchEnv = accountLaunchEnv(account)
     return this.lock(session.id, async () => {
+      // Before the terminal: Claude reads folder trust when it starts.
+      const trust = input.trustFolder
+        ? await this.trustFolder(identity, store, plan, session.id)
+        : {}
       let created
       try {
         created = await port.create({
@@ -245,7 +250,7 @@ export class BorcaSessionRuntime {
         this.log(`start of ${session.id} failed: ${failed.closeReason}`)
         throw failed.error
       }
-      let warning: string | undefined
+      let warning: string | undefined = trust.warning
       let saved: FoundSession = { task: reserved.task, session }
       try {
         saved = await store.patchSession(project, null, session.id, {
@@ -254,7 +259,7 @@ export class BorcaSessionRuntime {
         })
       } catch (error) {
         // The terminal runs; do not start another one. The handle is returned for the bot/Ben.
-        warning = `terminal ${created.handle} started but could not be recorded (${errorMessage(error)}); do not retry, tell Ben`
+        warning = `${warning ? `${warning}; ` : ''}terminal ${created.handle} started but could not be recorded (${errorMessage(error)}); do not retry, tell Ben`
         saved = {
           task: reserved.task,
           session: { ...session, terminal: created.handle, status: 'running' }
@@ -275,6 +280,24 @@ export class BorcaSessionRuntime {
       )
       return { session: this.view(project, saved), reused: false, ...(warning ? { warning } : {}) }
     })
+  }
+
+  /** `--trust-folder`: Orca's trust writer for the cwd, recorded on the session (its event). */
+  private async trustFolder(
+    identity: StoreIdentity,
+    store: TaskStore,
+    plan: SessionStartPlan,
+    sessionId: string
+  ): Promise<{ warning?: string }> {
+    const write = this.deps.trustFolder ?? DEFAULT_TRUST_WRITER
+    const { record, warning } = await preTrustFolder(write, identity, plan, this.now())
+    await store
+      .patchSession(plan.project, identity, sessionId, { folderTrust: record })
+      .catch((error: unknown) => this.log(`trust record not saved: ${errorMessage(error)}`))
+    this.log(
+      `${sessionId}: --trust-folder ${record.folder} in ${record.account}: ${record.outcome}`
+    )
+    return warning ? { warning } : {}
   }
 
   private view(project: string, found: FoundSession): SessionView {

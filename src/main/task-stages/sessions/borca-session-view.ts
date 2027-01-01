@@ -54,6 +54,7 @@ export function sessionView(
     closedAt: session.closedAt,
     closeReason: session.closeReason,
     live,
-    ...blockedField(live.state)
+    ...blockedField(live.state),
+    ...(session.folderTrust ? { folderTrust: session.folderTrust } : {})
   }
 }
