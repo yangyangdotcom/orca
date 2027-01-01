@@ -96,7 +96,7 @@ Changes apply on the next config reload. Bad entries are dropped one by one; not
 7. `--cwd` exists and is a folder (Borca never creates one), and its real path is inside a real root.
 8. Claude account: the project's `claudeAccount`, in `allowedAccounts`, defined in `claudeAccounts`, and its folder exists. Refused as well when an Orca-managed Claude account is selected, or `projectClaudeAccount` maps this folder to a different folder. Never a fallback to Default, and Borca never runs cswap.
 9. `--model` is in `models`.
-10. The session record (`<task>-s<n>`, status `starting`) is written **before** the terminal starts; a concurrent retry with the same key finds it. Then the terminal starts with `CLAUDE_CONFIG_DIR`, `BORCA_PROJECT`, `BORCA_TASK`, `BORCA_SESSION`, `BORCA_BOT`, and without `HC_TERMINAL_ID`, `WMUX_*`, `GH_TOKEN`, `GITHUB_TOKEN` (so the Herdr/wmux ping hook stays silent inside Borca terminals). If the spawn fails the record becomes `failed` (exit 6); a new try needs a new key. If the terminal started but its handle could not be saved, the reply carries a warning and the handle — do not retry.
+10. The session record (`<task>-s<n>`, status `starting`) is written **before** the terminal starts; a concurrent retry with the same key finds it. Then the terminal starts with `CLAUDE_CONFIG_DIR`, `BORCA_PROJECT`, `BORCA_TASK`, `BORCA_SESSION`, `BORCA_BOT`, and without `HC_TERMINAL_ID`, `WMUX_*`, `GH_TOKEN`, `GITHUB_TOKEN` (so the Herdr/wmux ping hook stays silent inside Borca terminals). If the spawn fails the record becomes `failed`. Exit 6 (use Herdr) only when Borca knows no terminal was created (Orca's runtime was not running, so Orca was never asked). Any other spawn error may come after Orca created a PTY or tab, so it is exit 10 `outcome-unknown`, with `closeReason` `terminal start failed, outcome unknown …`: do not open a Herdr tab and do not retry with a new key; tell Ben, who looks for the terminal (its title is in the message) and closes it. A retry with the same key returns the `failed` record and starts nothing. If the terminal started but its handle could not be saved, the reply carries a warning and the handle — do not retry.
 
 Terminal title: `<task-id>-<bot>-<slug>-<role>`, e.g. `ZHY-241-mayou-brade-client` (`--slug`, else from the task title; `task` when nothing ASCII is left).
 
@@ -164,14 +164,23 @@ Text output, one line per session: `ZHY-241-s1 [working] running ZHY-241-mayou-b
 | 3    | Not found (also another bot's or project's)                                | check the id                                     |
 | 4    | Conflict (`key-conflict`, `invalid-state`, e.g. the task is closed)        | use a new key / reopen                           |
 | 5    | Refused by policy: machine, folder, Claude account, model; or auth         | do not retry; tell Ben                           |
-| 6    | Borca or its terminal backend unavailable                                  | **use Herdr as today** (below)                   |
+| 6    | Borca or its terminal backend unavailable; nothing was started             | **use Herdr as today** (below)                   |
 | 7    | Refused: not idle (reason in the message / `--json` error) — nothing typed | wait, read, try again later; Ben answers prompts |
 | 8    | This bot's new sessions use Herdr                                          | use Herdr as today                               |
 | 9    | `wait` timed out                                                           | read the screen, decide                          |
+| 10   | `start`/`send`/`close`: outcome unknown (see below)                        | **do not use Herdr**; check first (below)        |
 
 With `--json` an error is `{"ok":false,"error":{"code":"refused","message":"…","reason":"permission","state":"permission","exitCode":7}}`.
 
-**Exit 6 or 8: use Herdr.** Open a tab in your space with `herdr-app` named `<task-id>-<bot>-<slug>-<role>`, drive it with `hc` (`hc send … --if idle`), and record it with `orca borca-task link <task> --machine … --space … --terminal …`. Nothing was started in Borca, so there is no duplicate.
+**Exit 6 or 8: use Herdr.** Open a tab in your space with `herdr-app` named `<task-id>-<bot>-<slug>-<role>`, drive it with `hc` (`hc send … --if idle`), and record it with `orca borca-task link <task> --machine … --space … --terminal …`. Nothing was started in Borca, so there is no duplicate. For `start`, `send` and `close` the CLI gives exit 6 only when it never connected (connection refused, host not found) or Borca answered that nothing was started (sessions off, store closed, terminal backend unavailable before the start). Exit 8 always comes before anything is recorded.
+
+**Exit 10: outcome unknown, never use Herdr.** The request may have taken effect: it timed out (30 s), the connection dropped or reset after it was sent, the reply after a success status was unreadable, or the terminal failed part-way through starting. A Herdr tab now could run a second Claude on the same task.
+
+- `start`: run the same command again with the **same `--key`**. If a session was started you get it back (`exists …`), never a second one. Or check `orca borca-task session list --task <task> --all`. If the record is `failed` with `outcome unknown` in its close reason, tell Ben; do not start with a new key until he has checked for the terminal.
+- `send`: do not send again. Run `orca borca-task session read <session>` first and see whether the text arrived.
+- `close`: run `orca borca-task session get <session>` before trying again.
+
+`wait`, `list`, `get`, `read` and `backend` change nothing, so a timeout there stays exit 6. With `--json` the error is `{"code":"outcome-unknown","operation":"start"|"send"|"close","exitCode":10,…}`.
 
 ## HTTP API (same listener and tokens as the task API)
 
@@ -189,7 +198,7 @@ With `--json` an error is `{"ok":false,"error":{"code":"refused","message":"…"
 
 A session object: `id, task, project, backend, bot, title, role, machine, cwd, model, account, status (starting|running|closed|failed), terminal, claudeSessionId, startedAt, closedAt, closeReason, live {state, activity, stateSince, lastMessage}`. Live states: `starting, working, idle, permission, question, usage-limit, account, error, shell, exited, unknown`.
 
-New error codes: `409 refused` (with `reason`, `state`), `409 use-herdr`; policy refusals are `403 forbidden` with `reason` `machine-not-allowed`, `cwd-not-allowed`, `account-refused`, `model-not-allowed` or `no-policy`; sessions off or Orca unavailable is `503 unavailable`. Unknown fields are refused (400).
+New error codes: `409 refused` (with `reason`, `state`), `409 use-herdr`; policy refusals are `403 forbidden` with `reason` `machine-not-allowed`, `cwd-not-allowed`, `account-refused`, `model-not-allowed` or `no-policy`; sessions off or Orca unavailable is `503 unavailable` (nothing was started); a terminal that failed part-way through starting is `500 outcome-unknown` (it may exist; the session is recorded `failed`). Unknown fields are refused (400).
 
 ## Where sessions are stored
 

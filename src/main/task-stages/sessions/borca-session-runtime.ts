@@ -28,6 +28,7 @@ import {
   ROLE,
   SCREEN_LINES,
   invalid,
+  createFailure,
   refused,
   unavailable
 } from './borca-session-errors'
@@ -231,17 +232,16 @@ export class BorcaSessionRuntime {
           prompt: input.prompt
         })
       } catch (error) {
-        const message = errorMessage(error).slice(0, 300)
+        const failed = createFailure(error, { id: session.id, task: task.id, title })
         await store
           .patchSession(project, null, session.id, {
             status: 'failed',
             closedAt: new Date(this.now()).toISOString(),
-            closeReason: `terminal did not start: ${message}`
+            closeReason: failed.closeReason
           })
           .catch(() => {})
-        throw unavailable(
-          `the Borca terminal did not start (${message}); session ${session.id} is recorded as failed`
-        )
+        this.log(`start of ${session.id} failed: ${failed.closeReason}`)
+        throw failed.error
       }
       let warning: string | undefined
       let saved: FoundSession = { task: reserved.task, session }

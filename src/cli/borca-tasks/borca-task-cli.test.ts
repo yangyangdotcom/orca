@@ -193,6 +193,28 @@ describe('orca borca-task', () => {
     expect(res.err).toMatch(/keep using Herdr directly/)
   })
 
+  it('keeps exit 6 and the Herdr hint for task commands even on a timeout', async () => {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test double with only the members the code under test calls.
+    const slow = (async () => {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+    }) as unknown as typeof fetch
+    for (const args of [
+      ['get', 'ZHY-1', '--as', 'mayou'],
+      ['start', '--as', 'mayou', '--title', 'T', '--key', 'x']
+    ]) {
+      let err = ''
+      const code = await runBorcaTaskCli([...args, '--store-dir', storeDir], work, {
+        env: {},
+        stdout: () => {},
+        stderr: (t) => (err += t),
+        readStdin: () => '',
+        fetch: slow
+      })
+      expect(code).toBe(6)
+      expect(err).toMatch(/keep using Herdr directly/)
+    }
+  })
+
   it('imports through the admin token, and dry-runs offline without writing', async () => {
     const exp = {
       format: 'borca-linear-export',

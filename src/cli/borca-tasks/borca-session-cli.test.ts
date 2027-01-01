@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runBorcaTaskCli } from './borca-task-cli'
+import { neverReachedBorca, sessionWriteOf } from './borca-task-client'
 
 let work: string
 let calls: { method: string; url: string; body: unknown }[]
@@ -30,6 +31,27 @@ const fakeFetch = (async (url: string, init: RequestInit) => {
 const refusedFetch = (async () => {
   throw new TypeError('fetch failed: ECONNREFUSED')
 }) as unknown as typeof fetch
+
+/** What Node's fetch throws: TypeError('fetch failed') with the socket error as its cause. */
+function netError(code: string): Error {
+  return new TypeError('fetch failed', {
+    cause: Object.assign(new Error(`socket: ${code}`), { code })
+  })
+}
+
+function throwingFetch(error: () => unknown): typeof fetch {
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test double with only the members the code under test calls.
+  return (async (url: string, init: RequestInit) => {
+    calls.push({
+      method: String(init.method),
+      url,
+      body: init.body ? JSON.parse(String(init.body)) : undefined
+    })
+    throw error()
+  }) as unknown as typeof fetch
+}
+
+const timedOut = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError')
 
 async function cli(args: string[], fetchImpl: typeof fetch = fakeFetch) {
   let out = ''
@@ -126,6 +148,123 @@ describe('orca borca-task session', () => {
     const down = await cli(start, refusedFetch)
     expect(down.code).toBe(6)
     expect(down.err).toContain('Herdr')
+  })
+
+  it('keeps the Herdr fallback (exit 6) only when no connection was made', async () => {
+    const start = ['start', 'ZHY-1', '--cwd', 'C:/DL/x', '--role', 'client', '--key', 'k']
+    for (const error of [
+      () => netError('ECONNREFUSED'),
+      () =>
+        new TypeError('fetch failed', {
+          cause: Object.assign(new AggregateError([netError('ECONNREFUSED')], 'connect failed'), {
+            code: 'ECONNREFUSED'
+          })
+        })
+    ]) {
+      const res = await cli(start, throwingFetch(error))
+      expect(res.code).toBe(6)
+      expect(res.err).toContain('keep using Herdr directly')
+    }
+  })
+
+  it('exits 10 without a Herdr hint when a start may have reached Borca', async () => {
+    const start = [
+      'start',
+      'ZHY-1',
+      '--cwd',
+      'C:/DL/x',
+      '--role',
+      'client',
+      '--key',
+      'k1',
+      '--json'
+    ]
+    for (const error of [
+      timedOut,
+      () => netError('ECONNRESET'),
+      () => netError('UND_ERR_SOCKET'),
+      () => new Error('boom')
+    ]) {
+      const res = await cli(start, throwingFetch(error))
+      expect(res.code).toBe(10)
+      const err = JSON.parse(res.err).error
+      expect(err).toMatchObject({ code: 'outcome-unknown', exitCode: 10, operation: 'start' })
+      expect(err.message).toContain('Do NOT open a Herdr tab')
+      expect(err.message).toContain('--key k1')
+      expect(err.message).toContain('session list --task ZHY-1 --all')
+      expect(err.message).not.toContain('keep using Herdr')
+      expect(err.message).not.toContain('Nothing was')
+    }
+  })
+
+  it('exits 10 on an unreadable reply after a success status', async () => {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test double with only the members the code under test calls.
+    const garbled = (async () => new Response('<html>', { status: 200 })) as unknown as typeof fetch
+    const start = await cli(
+      ['start', 'ZHY-1', '--cwd', 'C:/DL/x', '--role', 'client', '--key', 'k'],
+      garbled
+    )
+    expect(start.code).toBe(10)
+    expect((await cli(['send', 'ZHY-241-s1', '--text', 'x'], garbled)).code).toBe(10)
+    // Reads keep their old exit code.
+    expect((await cli(['list'], garbled)).code).toBe(1)
+  })
+
+  it('exits 10 on an ambiguous send or close, telling the bot to read or get first', async () => {
+    const send = await cli(['send', 'ZHY-241-s1', '--text', 'x'], throwingFetch(timedOut))
+    expect(send.code).toBe(10)
+    expect(send.err).toContain('session read ZHY-241-s1')
+    expect(send.err).toContain('Do not send it again')
+    const close = await cli(
+      ['close', 'ZHY-241-s1'],
+      throwingFetch(() => netError('ECONNRESET'))
+    )
+    expect(close.code).toBe(10)
+    expect(close.err).toContain('session get ZHY-241-s1')
+    // Sends that never connected still fall back.
+    expect((await cli(['send', 'ZHY-241-s1', '--text', 'x'], refusedFetch)).code).toBe(6)
+  })
+
+  it('keeps exit 6 for reads and wait when the request times out', async () => {
+    expect((await cli(['list'], throwingFetch(timedOut))).code).toBe(6)
+    expect((await cli(['read', 'ZHY-241-s1'], throwingFetch(timedOut))).code).toBe(6)
+    expect(
+      (await cli(['wait', 'ZHY-241-s1', '--timeout', '1'], throwingFetch(timedOut))).code
+    ).toBe(6)
+  })
+
+  it('maps an outcome-unknown API error to exit 10', async () => {
+    reply = () => ({
+      status: 500,
+      json: { ok: false, error: { code: 'outcome-unknown', message: 'may be running' } }
+    })
+    expect(
+      (await cli(['start', 'ZHY-1', '--cwd', 'C:/DL/x', '--role', 'client', '--key', 'k'])).code
+    ).toBe(10)
+  })
+
+  it('classifies fetch errors and session writes', () => {
+    expect(neverReachedBorca(netError('ECONNREFUSED'))).toBe(true)
+    expect(neverReachedBorca(netError('ENOTFOUND'))).toBe(true)
+    expect(neverReachedBorca(netError('ECONNRESET'))).toBe(false)
+    expect(neverReachedBorca(timedOut())).toBe(false)
+    expect(neverReachedBorca(new TypeError('fetch failed'))).toBe(false)
+    expect(sessionWriteOf('POST', '/v1/tasks/ZHY-1/sessions', { key: 'a' })).toEqual({
+      kind: 'start',
+      task: 'ZHY-1',
+      key: 'a'
+    })
+    expect(sessionWriteOf('POST', '/v1/sessions/ZHY-1-s1/send')).toEqual({
+      kind: 'send',
+      session: 'ZHY-1-s1'
+    })
+    expect(sessionWriteOf('POST', '/v1/sessions/ZHY-1-s1/close')).toEqual({
+      kind: 'close',
+      session: 'ZHY-1-s1'
+    })
+    expect(sessionWriteOf('POST', '/v1/sessions/ZHY-1-s1/wait')).toBeNull()
+    expect(sessionWriteOf('GET', '/v1/sessions')).toBeNull()
+    expect(sessionWriteOf('POST', '/v1/tasks')).toBeNull()
   })
 
   it('waits in slices and exits 9 on timeout, 0 once idle-or-blocked', async () => {

@@ -2,12 +2,13 @@ import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { AgentStatusIpcPayload } from '#shared/agent-status/contracts/agent-status-ipc-payload'
 import { getSelectedClaudeAccountIdForTarget } from '../../claude-accounts/selection/runtime-selection'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '#shared/workspace/identity/floating-workspace-id'
-import type {
-  BorcaTerminalPort,
-  PortCreateInput,
-  PortCreated,
-  PortRow,
-  PortScreen
+import {
+  PortNotStartedError,
+  type BorcaTerminalPort,
+  type PortCreateInput,
+  type PortCreated,
+  type PortRow,
+  type PortScreen
 } from './borca-terminal-port'
 
 /**
@@ -83,7 +84,12 @@ export function createOrcaTerminalPort(deps: {
     },
 
     async create(input: PortCreateInput): Promise<PortCreated> {
-      const runtime = rt()
+      const runtime = deps.runtime()
+      if (!runtime) {
+        // Certain: Orca was never asked for a terminal.
+        throw new PortNotStartedError('the Orca terminal runtime is not running in this process')
+      }
+      // From here on a failure may come after Orca created the PTY or tab (outcome unknown).
       let carried = false
       const created = await runtime.parts.launches.createTerminal(
         `id:${FLOATING_TERMINAL_WORKTREE_ID}`,

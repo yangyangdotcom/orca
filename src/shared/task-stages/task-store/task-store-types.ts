@@ -201,6 +201,8 @@ export type StoreErrorCode =
   | 'too-large'
   | 'refused'
   | 'use-herdr'
+  /** A session start may have left a terminal behind; do not fall back to Herdr. */
+  | 'outcome-unknown'
 
 export class TaskStoreError extends Error {
   constructor(
@@ -229,7 +231,8 @@ export const STORE_ERROR_STATUS: Record<StoreErrorCode, number> = {
   'too-large': 413,
   unavailable: 503,
   refused: 409,
-  'use-herdr': 409
+  'use-herdr': 409,
+  'outcome-unknown': 500
 }
 
 /** Size limits, in characters (UTF-16), checked before anything is written. */

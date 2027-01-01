@@ -1,7 +1,9 @@
 import { realpath, stat } from 'node:fs/promises'
 import type { BorcaSessionLiveState } from '#shared/task-stages/sessions/borca-session-gate'
 import type { SessionPolicyRefusal } from '#shared/task-stages/sessions/borca-session-policy'
+import { errorMessage } from '#shared/errors/error-message'
 import { TaskStoreError } from '#shared/task-stages/task-store/task-store-types'
+import { PortNotStartedError } from './borca-terminal-port'
 
 /** Errors and small constants of Borca sessions; every one names what the bot should do next. */
 
@@ -19,6 +21,47 @@ export const HERDR_HINT =
 
 export function unavailable(message: string): TaskStoreError {
   return new TaskStoreError('unavailable', `${message}. ${HERDR_HINT}`, { backend: 'borca' })
+}
+
+/**
+ * A start whose terminal may exist although Borca could not confirm it. Never says "nothing was
+ * started" and never points at Herdr: a Herdr tab now could run a second Claude on the task.
+ */
+export function startOutcomeUnknown(
+  message: string,
+  session: { id: string; task: string; title: string }
+): TaskStoreError {
+  return new TaskStoreError(
+    'outcome-unknown',
+    `the Borca terminal for session ${session.id} failed while starting (${message}); it may or may ` +
+      `not be running (title ${session.title}). The session is recorded as failed. Do NOT open a ` +
+      `Herdr tab for it and do not retry with a new --key: tell Ben, who can look for that terminal ` +
+      `in Borca and close it. \`orca borca-task session list --task ${session.task} --all\` shows the record.`,
+    { backend: 'borca', outcome: 'unknown', session: session.id, title: session.title }
+  )
+}
+
+/**
+ * What a failed `port.create` means. Only PortNotStartedError proves no terminal exists (Herdr
+ * fallback); any other error may come after Orca created one, so the outcome is unknown.
+ */
+export function createFailure(
+  error: unknown,
+  session: { id: string; task: string; title: string }
+): { closeReason: string; error: TaskStoreError } {
+  const message = errorMessage(error).slice(0, 300)
+  if (error instanceof PortNotStartedError) {
+    return {
+      closeReason: `terminal did not start: ${message}`,
+      error: unavailable(
+        `the Borca terminal did not start (${message}); session ${session.id} is recorded as failed`
+      )
+    }
+  }
+  return {
+    closeReason: `terminal start failed, outcome unknown (a terminal may remain): ${message}`,
+    error: startOutcomeUnknown(message, session)
+  }
 }
 
 export function refusal(r: SessionPolicyRefusal): TaskStoreError {

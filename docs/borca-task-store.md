@@ -176,12 +176,15 @@ Text output is one line per task, for example `ZHY-241 [open/review] @mayou r4 A
 | 3         | Not found (also another project's or another bot's task)                                                    |
 | 4         | Conflict: `revision-conflict` (read again and retry), `invalid-state` (e.g. already closed), `key-conflict` |
 | 5         | Auth: missing/unknown token, `--as` does not match the token, a refused `--project` or space                |
-| 6         | Borca unavailable: the API is not reachable, or the project's store cannot be read                          |
+| 6         | Borca unavailable: the API is not reachable (including a timeout), or the project's store cannot be read    |
 | 7         | `session` commands: refused, Claude is not idle; nothing typed (docs/borca-terminals-pilot.md)              |
 | 8         | `session` commands: this bot's new sessions use Herdr                                                       |
 | 9         | `session wait`: timed out                                                                                   |
+| 10        | `session start`/`send`/`close`: outcome unknown, it may have happened; **do not fall back to Herdr**        |
 
-**When exit 6 happens** the command recorded nothing and does not retry. Keep working in Herdr directly (`hc ls`, `hc read`, `herdr-app do tab.new`), name new tabs without inventing a numbered id (for example `mayou-brade-client`), and register/link them once Borca is back (`docs/borca-fallback.md`).
+**When exit 6 happens** the command recorded nothing and does not retry. For task commands exit 6 also covers a request that timed out or lost its connection (unchanged since Phase 2). Keep working in Herdr directly (`hc ls`, `hc read`, `herdr-app do tab.new`), name new tabs without inventing a numbered id (for example `mayou-brade-client`), and register/link them once Borca is back (`docs/borca-fallback.md`).
+
+**Exit 10 is never a Herdr fallback.** It is used only by `session start`, `send` and `close`, when the request may have reached Borca but no usable answer came back (a timeout, a dropped or reset connection, an unreadable reply after a success status), and when a Borca terminal failed part-way through starting. Those commands give exit 6 only when no connection was made at all (connection refused, host not found) or Borca answered that nothing was started (sessions off, terminal backend unavailable before the start). What to do on exit 10 is in docs/borca-terminals-pilot.md, "Exit codes".
 
 Closing or cancelling a task never closes its terminals. Linking only records a tab; Borca does not start, type into or close anything in Herdr.
 
@@ -242,6 +245,7 @@ Errors: `{"ok":false,"error":{"code":"…","message":"…"}}` (`revision-conflic
 | 409  | `key-conflict`      | The idempotency key was used by a task the caller cannot see                                                                                                         |
 | 413  | `too-large`         | Body or a field over its limit                                                                                                                                       |
 | 503  | `unavailable`       | The project's store cannot be read or written                                                                                                                        |
+| 500  | `outcome-unknown`   | Sessions only: a Borca terminal failed part-way through starting and may still exist (docs/borca-terminals-pilot.md)                                                 |
 
 ## Board
 

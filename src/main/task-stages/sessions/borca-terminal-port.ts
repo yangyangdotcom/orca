@@ -6,6 +6,17 @@ import type { GateAgentRow } from '#shared/task-stages/sessions/borca-session-ga
  * borca-terminal-port-orca.ts touches Orca's own runtime parts.
  */
 
+/**
+ * Thrown by `create` only when it is certain that no terminal exists (it failed before asking
+ * Orca for one). Any other error from `create` may have left a terminal behind.
+ */
+export class PortNotStartedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'PortNotStartedError'
+  }
+}
+
 export type PortCreateInput = {
   /** An existing folder (already resolved and checked). */
   cwd: string
@@ -51,6 +62,7 @@ export type BorcaTerminalPort = {
   unavailableReason(): string | null
   /** An Orca-managed Claude account is selected in Orca's settings (it would own the account). */
   orcaClaudeAccountSelected(): boolean
+  /** Throws PortNotStartedError when nothing was created; any other error: outcome unknown. */
   create(input: PortCreateInput): Promise<PortCreated>
   /** The live PTY of a handle; null once the terminal is gone. */
   livePty(handle: string): { ptyId: string; paneKey: string | null } | null

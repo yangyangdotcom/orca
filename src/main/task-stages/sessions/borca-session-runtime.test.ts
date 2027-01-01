@@ -117,12 +117,22 @@ function start(over: Partial<StartSessionInput> = {}): StartSessionInput {
   }
 }
 
-async function failure(p: Promise<unknown>): Promise<{ code: string; reason?: unknown }> {
+async function failure(p: Promise<unknown>): Promise<{
+  code: string
+  reason?: unknown
+  message: string
+  extra: Record<string, unknown>
+}> {
   try {
     await p
   } catch (error) {
     if (error instanceof TaskStoreError) {
-      return { code: error.code, reason: error.extra.reason }
+      return {
+        code: error.code,
+        reason: error.extra.reason,
+        message: error.message,
+        extra: error.extra
+      }
     }
     throw error
   }
@@ -209,12 +219,32 @@ describe('session start', () => {
     expect(store.get(mayou, 'ZHY-1').sessions ?? []).toHaveLength(0)
   })
 
-  it('marks the session failed when the terminal does not start (no silent retry)', async () => {
-    port.failCreate = true
-    expect((await failure(runtime.start(mayou, 'ZHY-1', start()))).code).toBe('unavailable')
+  it('marks the session failed when the terminal certainly did not start (Herdr fallback)', async () => {
+    port.failCreate = 'not-started'
+    const err = await failure(runtime.start(mayou, 'ZHY-1', start()))
+    expect(err.code).toBe('unavailable')
+    expect(err.message).toContain('Nothing was started')
     expect(store.get(mayou, 'ZHY-1').sessions?.[0]).toMatchObject({ status: 'failed' })
     port.failCreate = false
     // The same key answers with the failed record; a new try needs a new key.
+    const retry = await runtime.start(mayou, 'ZHY-1', start())
+    expect(retry).toMatchObject({ reused: true, session: { status: 'failed' } })
+    expect(port.creates).toHaveLength(0)
+  })
+
+  it('reports an unknown outcome, not the Herdr fallback, when create fails after it may have started a terminal', async () => {
+    port.failCreate = 'unknown'
+    const err = await failure(runtime.start(mayou, 'ZHY-1', start()))
+    expect(err.code).toBe('outcome-unknown')
+    expect(err.message).not.toContain('Nothing was started')
+    expect(err.message).not.toContain('herdr-app')
+    expect(err.message).toContain('Do NOT open a Herdr tab')
+    expect(err.extra).toMatchObject({ outcome: 'unknown', session: 'ZHY-1-s1' })
+    const record = store.get(mayou, 'ZHY-1').sessions?.[0]
+    expect(record).toMatchObject({ status: 'failed' })
+    expect(record?.closeReason).toContain('outcome unknown')
+    port.failCreate = false
+    // A retry with the same key starts nothing new.
     const retry = await runtime.start(mayou, 'ZHY-1', start())
     expect(retry).toMatchObject({ reused: true, session: { status: 'failed' } })
     expect(port.creates).toHaveLength(0)

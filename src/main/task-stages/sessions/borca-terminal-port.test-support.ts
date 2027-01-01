@@ -1,4 +1,9 @@
-import type { BorcaTerminalPort, PortCreateInput, PortRow } from './borca-terminal-port'
+import {
+  PortNotStartedError,
+  type BorcaTerminalPort,
+  type PortCreateInput,
+  type PortRow
+} from './borca-terminal-port'
 
 /** Test support only: a stand-in for Orca's terminal runtime. Terminals are records; rows and
  *  screens are set by the test. */
@@ -33,7 +38,8 @@ export class FakePort implements BorcaTerminalPort {
   drafts = new Map<string, string>()
   inputs = new Map<string, number>()
   live = new Set<string>()
-  failCreate = false
+  /** 'unknown': create throws a plain error (a terminal may exist); 'not-started': certain none. */
+  failCreate: false | 'unknown' | 'not-started' = false
   /** Runs inside send() right before beforeWrite (a state change racing the write). */
   raceBeforeWrite: (() => void) | null = null
   private rowListeners = new Set<(paneKey: string) => void>()
@@ -49,7 +55,10 @@ export class FakePort implements BorcaTerminalPort {
     return this.orcaAccount
   }
   async create(input: PortCreateInput) {
-    if (this.failCreate) {
+    if (this.failCreate === 'not-started') {
+      throw new PortNotStartedError('the Orca terminal runtime is not running in this process')
+    }
+    if (this.failCreate === 'unknown') {
       throw new Error('pty spawn failed')
     }
     this.creates.push(input)
