@@ -22,6 +22,8 @@ In the active profile's `task-stages.json` (top-level `"enabled": true` is also 
 | `taskStore.api.enabled`   | `true`  | Run the bots' task API while the store is on.                                                                          |
 | `taskStore.api.port`      | `6791`  | TCP port, 1024–65535. Separate from the phone board (6790).                                                            |
 | `taskStore.api.tailscale` | `false` | Also listen on this machine's Tailscale IPv4 (100.64.0.0/10), for bots on other machines. Loopback is always included. |
+| `taskStore.satellites`    | `{}`    | Central store: machine → `{ "projects": [...] }` whose satellite Borca may use this store (docs/borca-rollout.md).     |
+| `taskStore.central`       | `null`  | Satellite: `{ "url", "tokenFile", "pollSeconds" }` of the central store; this Borca then keeps no store of its own.    |
 
 Changes apply on the next config reload (within `pollSeconds`). Borca starts the store a few seconds after launch when `task-stages.json` mentions `"taskStore"`, even if the Workspace board is never opened. The log shows `task-store: open at …` and `task-store: task API listening on http://127.0.0.1:6791`.
 
@@ -117,7 +119,7 @@ On first start Borca creates `tokens/admin.token` and one `tokens/bots/<bot id>.
 - `X-Borca-As` (sent by the CLI from `--as`) must match the token's bot, so a bot cannot use another bot's token by mistake.
 - Requests that carry an `Origin` header (browsers) are refused, so a web page cannot drive the API.
 - **Rotate a token:** delete its file; a new one is written on the next config reload (within `pollSeconds`). Revoke by deleting and restarting Borca.
-- For a bot on another machine (mac-mini, MacBook): turn on `taskStore.api.tailscale`, copy that bot's token file to the machine (outside any repo), and pass `--url http://<desktop Tailscale IP>:6791 --token-file <path>`.
+- For a bot on another machine (mac-mini, MacBook): turn on `taskStore.api.tailscale`, copy that bot's token file to the machine (outside any repo), and pass `--url http://<desktop Tailscale IP>:6791 --token-file <path>`. Since Phase 4 the Borca on that machine can also be a **satellite** of this store (`taskStore.central` there, `taskStore.satellites` here, one machine token per satellite in `tokens/machines/`): its local API forwards task commands here with the bot's token and runs the bot's sessions locally. See docs/borca-rollout.md.
 
 This is application-level separation. Processes of the same OS user can read the token files; separate OS accounts would be needed for a hard boundary.
 
@@ -168,19 +170,21 @@ orca borca-task whoami --as mayou
 
 Text output is one line per task, for example `ZHY-241 [open/review] @mayou r4 Align brade results`. With `--json` the task object is printed as returned by the API. Errors go to stderr; with `--json` as `{"ok":false,"error":{"code":"revision-conflict","message":"…","exitCode":4}}`.
 
-| Exit code | Meaning                                                                                                     |
-| --------- | ----------------------------------------------------------------------------------------------------------- |
-| 0         | OK                                                                                                          |
-| 1         | Other error                                                                                                 |
-| 2         | Invalid command, option or value (`invalid`, `too-large`)                                                   |
-| 3         | Not found (also another project's or another bot's task)                                                    |
-| 4         | Conflict: `revision-conflict` (read again and retry), `invalid-state` (e.g. already closed), `key-conflict` |
-| 5         | Auth: missing/unknown token, `--as` does not match the token, a refused `--project` or space                |
-| 6         | Borca unavailable: the API is not reachable (including a timeout), or the project's store cannot be read    |
-| 7         | `session` commands: refused, Claude is not idle; nothing typed (docs/borca-terminals-pilot.md)              |
-| 8         | `session` commands: this bot's new sessions use Herdr                                                       |
-| 9         | `session wait`: timed out                                                                                   |
-| 10        | `session start`/`send`/`close`: outcome unknown, it may have happened; **do not fall back to Herdr**        |
+| Exit code | Meaning                                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------------------- |
+| 0         | OK                                                                                                            |
+| 1         | Other error                                                                                                   |
+| 2         | Invalid command, option or value (`invalid`, `too-large`)                                                     |
+| 3         | Not found (also another project's or another bot's task)                                                      |
+| 4         | Conflict: `revision-conflict` (read again and retry), `invalid-state` (e.g. already closed), `key-conflict`   |
+| 5         | Auth: missing/unknown token, `--as` does not match the token, a refused `--project` or space                  |
+| 6         | Borca unavailable: the API is not reachable (including a timeout), or the project's store cannot be read      |
+| 7         | `session` commands: refused, Claude is not idle; nothing typed (docs/borca-terminals-pilot.md)                |
+| 8         | `session` commands: this bot's new sessions use Herdr                                                         |
+| 9         | `session wait`: timed out                                                                                     |
+| 10        | `session start`/`send`/`close`: outcome unknown, it may have happened; **do not fall back to Herdr**          |
+| 11        | Satellite only (docs/borca-rollout.md): the central store on DR4BFHS is unreachable from this machine's Borca |
+| 12        | `session` commands: the session runs on another machine; run the command there (nothing was done)             |
 
 **When exit 6 happens** the command recorded nothing and does not retry. For task commands exit 6 also covers a request that timed out or lost its connection (unchanged since Phase 2). Keep working in Herdr directly (`hc ls`, `hc read`, `herdr-app do tab.new`), name new tabs without inventing a numbered id (for example `mayou-brade-client`), and register/link them once Borca is back (`docs/borca-fallback.md`).
 

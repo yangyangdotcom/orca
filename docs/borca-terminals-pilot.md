@@ -4,7 +4,7 @@ Phase 3 of the bot-centric board (spec `bot-centric-board-spec.md`, sections 2, 
 
 - **Off by default.** Nothing changes until `sessions.enabled` is `true` and the task store is on (`taskStore.enabled`, docs/borca-task-store.md).
 - **Herdr stays the default.** Even with sessions on, every bot keeps Herdr unless it is listed with `"borca"`. The pilot is `@zhy Mayou` on DESKTOP-DR4BFHS.
-- **Local only.** Borca starts sessions on the machine it runs on. Cross-machine aggregation and mac-mini `orca serve` are not part of this build.
+- **Local sessions.** Borca starts sessions on the machine it runs on. Since Phase 4 (docs/borca-rollout.md) the mac-mini and the MacBook run their own Borca as satellites of the DR4BFHS store: sessions still start and are driven on their own machine, their records and live state reach DR4BFHS, and a command for another machine's session answers exit 12.
 - **Zero lock-in.** Borca adds no hooks, does not touch `~/.claude`, cswap or Herdr, never creates, checks out or removes repos or worktrees, and opens terminals only in folders that already exist.
 
 ## Spike: what Orca offers (from code, 1 Jan 2027)
@@ -105,6 +105,7 @@ Terminal title: `<task-id>-<bot>-<slug>-<role>`, e.g. `ZHY-241-mayou-brade-clien
 | reason              | when                                                                                    |
 | ------------------- | --------------------------------------------------------------------------------------- |
 | `working`           | Claude is in a turn                                                                     |
+| `trust`             | Claude's folder-trust prompt ("Trust this folder?"); Ben answers it (Phase 4)           |
 | `permission`        | a permission prompt (hook `waiting`, or the dialog on screen)                           |
 | `question`          | an AskUserQuestion menu                                                                 |
 | `usage-limit`       | the turn ended in a usage limit, or the limit dialog is on screen                       |
@@ -202,7 +203,7 @@ With `--json` an error is `{"ok":false,"error":{"code":"refused","message":"…"
 | `POST /v1/sessions/<session>/wait`        | `{until?: "idle-or-blocked", timeoutMs?}` (≤ 50 000)           | `{ok, session, reached, state}`                                                                            |
 | `POST /v1/sessions/<session>/close`       | `{}`                                                           | `{ok, session}`                                                                                            |
 
-A session object: `id, task, project, backend, bot, title, role, machine, cwd, model, account, status (starting|running|closed|failed), terminal, claudeSessionId, startedAt, closedAt, closeReason, live {state, activity, stateSince, lastMessage}`. Live states: `starting, working, idle, permission, question, usage-limit, account, error, shell, exited, unknown`.
+A session object: `id, task, project, backend, bot, title, role, machine, cwd, model, account, status (starting|running|closed|failed), terminal, claudeSessionId, startedAt, closedAt, closeReason, live {state, activity, stateSince, lastMessage}`. Live states: `starting, working, idle, trust, permission, question, usage-limit, account, error, shell, exited, unknown`, and on the board `offline` (another machine stopped reporting). While the state is `trust`, get/read/wait replies carry `blocked: {reason: "trust", message}`.
 
 New error codes: `409 refused` (with `reason`, `state`), `409 use-herdr`; policy refusals are `403 forbidden` with `reason` `machine-not-allowed`, `cwd-not-allowed`, `account-refused`, `model-not-allowed` or `no-policy`; sessions off or Orca unavailable is `503 unavailable` (nothing was started); a terminal that failed part-way through starting is `500 outcome-unknown` (it may exist; the session is recorded `failed`). Unknown fields are refused (400).
 
@@ -215,7 +216,7 @@ On their task in `tasks.json` (`sessions: [...]`), with events `session-started`
 - **Bots view and Stages view:** an open store task lists its open Borca sessions first, then its linked Herdr tabs. A session row shows its title, role, a **Borca** badge, the exact live state (`working`, `permission`, `usage-limit`, `shell`, …) and Jump. The collapsed card reads `Borca · ZHY-241-mayou-brade-client · Herdr · …` and its live line includes the session's activity and time in state.
 - A session waiting on a prompt, question, usage limit, login screen or error flags the card **Needs permission** / Needs you. A session Borca has not seen since a restart shows `unknown`, never idle.
 - Expanded: Last output reads the Borca terminal (`borcaReadSession`), Jump reveals its Orca tab, Reply goes through the same send-if-idle gate as bots. Permission prompts of Borca sessions are answered in the terminal (the card says so); the Herdr Allow/Always/Deny buttons stay for Herdr tabs.
-- The phone board does not list Borca sessions yet (its store cards are unchanged).
+- The phone board lists Borca sessions on store cards since Phase 4 (docs/borca-rollout.md).
 
 ## Desktop buttons (Phase 2 gaps)
 

@@ -29,6 +29,8 @@ Upstream Orca features can write outside the profile. Agent status hooks (**Sett
 
 **Borca-managed sessions (Phase 3 pilot, docs/borca-terminals-pilot.md) are the exception.** A Claude session that Borca started in its own terminal runs inside Borca, not in Herdr, so quitting Borca completely also ends it. Before quitting: let it reach idle, note its Claude session id (`orca borca-task session get <id>`), and if the work must go on, resume it in a Herdr tab with `claude --resume <id>` under the **same** `CLAUDE_CONFIG_DIR`. To stop new sessions from starting in Borca, switch the bot back to Herdr in `task-stages.json` (`"sessions": { "bots": { "mayou": "herdr" } }`) or turn the pilot off (`"sessions": { "enabled": false }`); Herdr tabs and the Herdr/wmux ping hooks are never touched by this feature.
 
+**Satellites (Phase 4, docs/borca-rollout.md).** A mac-mini or MacBook Borca with `taskStore.central` keeps no task store: quitting it leaves the tasks on DR4BFHS untouched and ends only the sessions it started. If DR4BFHS is down, a satellite starts no new session (exit 11) but its running sessions go on; record changes are queued and sent later. To go back to plain Herdr on a satellite, remove `taskStore.central` there.
+
 - **Windows (DESKTOP-DR4BFHS):** choose **File → Exit** in the app menu, or **Quit** from the Borca system tray icon if it is shown.
 - **macOS (MacBook Pro):** choose **Borca → Quit Borca**, or press **Cmd+Q**.
 
