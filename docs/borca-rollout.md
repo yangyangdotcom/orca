@@ -256,6 +256,8 @@ Desktop bots keep using the token files in the store folder (the CLI's default).
 
 Send each bot its block at cutover, after its machine's config is in place. `<CLI>` is the path for that machine (table above).
 
+**Ready-to-send text:** [borca-rollout-bot-rules.md](borca-rollout-bot-rules.md) has all eleven blocks fully expanded (shared core included, each bot's CLI path, `--as` id and token flags filled in; DR4BFHS uses `"C:/Users/User/AppData/Local/Programs/Orca/resources/bin/orca.cmd"`). Send from there; the blocks below are the template it was written from.
+
 ### Shared core (goes into every block below)
 
 > **Borca sessions and tasks.** Register substantial work as a Borca task (`<CLI> borca-task start --as <you> --title … --key <you>-<yyyymmdd>-<slug> --desc-file … --json`) and reuse an existing task when there is one. Start Claude sessions with `<CLI> borca-task session start <task> --as <you> --cwd <existing folder> --role <role> --key <unique key> [--model opus|fable] [--prompt-file f] --json`. Prompts, notes and replies go in UTF-8 files. Drive sessions only with `session send` (it sends only when Claude is idle), `session wait --until idle-or-blocked`, `session read`, `session close`.
