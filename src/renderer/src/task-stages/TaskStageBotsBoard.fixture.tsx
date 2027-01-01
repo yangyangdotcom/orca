@@ -12,6 +12,7 @@ import {
 import { storeBoardCards } from './store-board-cards'
 import { HerdrTaskCard } from './HerdrTaskCard'
 import { BorcaNewTaskButton } from './BorcaTaskActions'
+import { mirrorSnapshot, trustSnapshot } from './bots-board-remote-fixtures'
 
 const BORCA_OUTPUT = [
   '⏺ Update(src/brade/results.ts)',
@@ -157,6 +158,75 @@ export const borcaDesktopButtons = defineFixture({
       <section className="w-[420px] shrink-0 rounded-lg border border-worktree-sidebar-border bg-worktree-sidebar/40 p-2">
         <HerdrTaskCard card={sessionCard('ZHY-241')} defaultExpanded />
       </section>
+    </div>
+  )
+})
+
+/** Phase 4 (docs/borca-rollout.md): zhy lanes for Mayou and Vision only. */
+function seedRemote(snapshot: () => ReturnType<typeof trustSnapshot>): () => void {
+  return () => {
+    seed('zhy', 'sessions')()
+    const keep = new Set(['mayou', 'vision'])
+    const trimmed = () => {
+      const s = snapshot()
+      return { ...s, bots: { ...s.bots!, bots: s.bots!.bots.filter((b) => keep.has(b.id)) } }
+    }
+    // The board re-reads the snapshot from main on mount: answer with the same data.
+    Reflect.set(window.api, 'taskStages', {
+      ...(Reflect.get(window.api, 'taskStages') as object),
+      snapshot: async () => trimmed()
+    })
+    useTaskStagesStore.setState({ snapshot: trimmed() })
+  }
+}
+
+/** The central store's board: a session on the trust prompt, a mac-mini session, machines strip. */
+export const centralTrustAndMachines = defineFixture({
+  width: 1100,
+  setup: seedRemote(trustSnapshot),
+  render: () => (
+    <div className="bg-background p-3" style={{ height: 640 }}>
+      <TaskStageBotsBoard />
+    </div>
+  )
+})
+
+/** The trust-blocked session's card, expanded. */
+export const trustBlockedCard = defineFixture({
+  width: 520,
+  setup: seedRemote(trustSnapshot),
+  render: () => {
+    const snapshot = trustSnapshot()
+    const card = storeBoardCards({
+      cards: CARDS,
+      store: snapshot.taskStore,
+      bots: snapshot.bots!
+    }).cards.find((c) => c.storeTask?.id === 'ZHY-242')!
+    return (
+      <div className="bg-background p-3">
+        <HerdrTaskCard card={card} defaultExpanded />
+      </div>
+    )
+  }
+})
+
+/** A satellite (mac-mini) showing its mirror of the central store; no write buttons. */
+export const satelliteMirror = defineFixture({
+  width: 1100,
+  setup: seedRemote(() => mirrorSnapshot(false)),
+  render: () => (
+    <div className="bg-background p-3" style={{ height: 640 }}>
+      <TaskStageBotsBoard />
+    </div>
+  )
+})
+
+export const satelliteMirrorStale = defineFixture({
+  width: 1100,
+  setup: seedRemote(() => mirrorSnapshot(true)),
+  render: () => (
+    <div className="bg-background p-3" style={{ height: 640 }}>
+      <TaskStageBotsBoard />
     </div>
   )
 })

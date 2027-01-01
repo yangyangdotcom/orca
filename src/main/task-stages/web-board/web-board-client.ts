@@ -114,6 +114,19 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
     if (flag) { row.appendChild(el('span', 'flag' + (card.flag.kind === 'offline' ? ' offline' : ''), flag)); }
     head.appendChild(row);
     if (store && store.needsYou) { head.appendChild(el('div', 'needs', 'Needs you: ' + store.needsYou)); }
+    // Borca sessions (docs/borca-rollout.md): title, Borca badge, exact live state, machine. Read-only.
+    var borcaSessions = (store && store.sessions) || [];
+    for (var bs = 0; bs < borcaSessions.length; bs += 1) {
+      var sess = borcaSessions[bs];
+      var line = el('div', 'session');
+      line.setAttribute('data-borca-session', sess.id);
+      line.appendChild(el('span', 'chip borca', 'Borca'));
+      line.appendChild(el('span', 'stitle', sess.title));
+      line.appendChild(el('span', 'chip', sess.machine));
+      line.appendChild(el('span', 'state-' + sess.coarse + ' bstate', sess.state));
+      if (sess.state === 'trust') { line.appendChild(el('span', 'meta', 'trust prompt: Ben answers it on ' + sess.machine)); }
+      head.appendChild(line);
+    }
     if (store && store.unassigned) { head.appendChild(el('div', 'meta', 'Unassigned: imported without a bot')); }
     if (card.activity && (!compact || state.open[card.key])) { head.appendChild(el('div', 'activity', card.activity)); }
     var meta = el('div', 'meta');
@@ -146,7 +159,7 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
         tabs.appendChild(b);
       }
       detail.appendChild(tabs);
-      if (store && card.tabs.length === 0) { detail.appendChild(el('div', 'meta', 'No Herdr tab linked yet.')); }
+      if (store && card.tabs.length === 0 && borcaSessions.length === 0) { detail.appendChild(el('div', 'meta', 'No Herdr tab linked yet.')); }
       if (selected) { renderOutput(detail, selected); }
       wrap.appendChild(detail);
     }

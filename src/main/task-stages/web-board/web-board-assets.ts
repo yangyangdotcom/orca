@@ -72,6 +72,10 @@ main { padding: 8px 10px 24px; }
   background: none; border: 0; padding: 10px 12px; }
 .row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .chip { flex: none; font-size: 11px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
+.session { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; }
+.session .stitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 140px; }
+.chip.borca { color: var(--fg, inherit); font-weight: 600; }
+.bstate { font-weight: 600; }
 .title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flag { flex: none; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; color: var(--bad); border: 1px solid var(--bad); }
 .flag.offline { color: var(--muted); border-color: var(--line); }

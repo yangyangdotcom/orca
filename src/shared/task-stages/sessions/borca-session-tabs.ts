@@ -10,6 +10,9 @@ import type { BorcaSessionLiveState } from './borca-session-gate'
 
 export const BORCA_TAB_PREFIX = 'borca:'
 
+/** The card's live line while Claude asks whether to trust the folder. */
+export const TRUST_ACTIVITY = 'Trust prompt: Ben answers it'
+
 export function isBorcaTab(tab: Pick<HerdrTabSummary, 'terminal'>): boolean {
   return tab.terminal.startsWith(BORCA_TAB_PREFIX)
 }
@@ -53,7 +56,11 @@ export function borcaSessionTabs(task: Pick<StoreBoardTask, 'sessions'>): HerdrT
     role: roleOf(s.role),
     state: sessionStateOfBorca(s.live.state),
     ...(s.live.lastMessage ? { lastMessage: s.live.lastMessage.slice(0, 500) } : {}),
-    ...(s.live.activity ? { activity: s.live.activity.slice(0, 200) } : {}),
+    ...(s.live.state === 'trust'
+      ? { activity: TRUST_ACTIVITY }
+      : s.live.activity
+        ? { activity: s.live.activity.slice(0, 200) }
+        : {}),
     ...(s.live.stateSince !== null ? { stateSince: s.live.stateSince } : {}),
     borca: { session: s.id, state: s.live.state, ...(s.machine ? { machine: s.machine } : {}) }
   }))

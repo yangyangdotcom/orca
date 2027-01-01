@@ -18,6 +18,7 @@ import { useTaskStagesStore } from './task-stages-store'
 import { setBotsSelection } from './use-board-view'
 import { BotTaskRow, Since } from './BotTaskRow'
 import { BorcaNewTaskButton } from './BorcaTaskActions'
+import { BorcaStoreSource } from './BorcaStoreSource'
 
 const LANE_STATE_STYLE: Record<BotLaneState, string> = {
   'needs-you': 'bg-amber-500/20 text-amber-700 dark:text-amber-300',
@@ -174,6 +175,7 @@ export function TaskStageBotsBoard({
   const showHidden = useTaskStagesStore((s) => s.showHiddenCards)
   const remembered = useTaskStagesStore((s) => s.botsSelection)
   const taskStore = useTaskStagesStore((s) => s.snapshot?.taskStore)
+  const generatedAt = useTaskStagesStore((s) => s.snapshot?.generatedAt)
   const [history, setHistory] = useState(defaultHistory)
 
   const merged = useMemo(() => {
@@ -254,6 +256,7 @@ export function TaskStageBotsBoard({
             })}
           </SelectorButton>
         ) : null}
+        <BorcaStoreSource data={taskStore} now={generatedAt ?? 0} />
         {needsYou > 0 ? (
           <span
             data-task-stages-bots-needs-you={needsYou}
@@ -315,6 +318,7 @@ export function TaskStageBotsBoard({
                     lane={lane}
                     fill={single}
                     canCreate={
+                      !taskStore?.mirror &&
                       taskStore?.projects.some(
                         (p) => p.project === section.project.id && p.status === 'ok'
                       ) === true

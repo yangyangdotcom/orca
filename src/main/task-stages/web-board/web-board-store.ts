@@ -8,9 +8,11 @@ import {
   storeTaskLaneBot,
   storeTaskShownStage,
   type StoreBoardData,
+  type StoreBoardTask,
   type StoreHistoryEntry
 } from '#shared/task-stages/task-store/task-store-board'
-import type { TaskFlag } from '#shared/task-stages/task-stages-types'
+import { borcaSessionTabs } from '#shared/task-stages/sessions/borca-session-tabs'
+import type { SessionState, TaskFlag } from '#shared/task-stages/task-stages-types'
 import type { WebBoardCard } from './web-board-model'
 
 /**
@@ -18,6 +20,20 @@ import type { WebBoardCard } from './web-board-model'
  * matching the desktop uses turns open store tasks into cards with their live Herdr tabs. Read-only
  * data; the phone never writes the store (the task API is a separate listener).
  */
+
+/** A Borca-managed session on a phone store card (docs/borca-rollout.md): read-only, no output. */
+export type WebBorcaSession = {
+  id: string
+  title: string
+  role: string
+  machine: string
+  /** Borca's exact live state (working, trust, permission, offline, …). */
+  state: string
+  /** The coarse state the card's shared logic uses (needs-you, working, idle). */
+  coarse: SessionState
+  activity: string | null
+  since: number | null
+}
 
 /** What a phone card shows of its store task; ids and text only, rendered with textContent. */
 export type WebStoreInfo = {
@@ -27,6 +43,27 @@ export type WebStoreInfo = {
   needsYou: string | null
   prs: number
   importedFrom: string | null
+  sessions?: WebBorcaSession[]
+}
+
+function webSessions(task: StoreBoardTask): WebBorcaSession[] {
+  return borcaSessionTabs(task).flatMap((tab) => {
+    const s = task.sessions?.find((x) => x.id === tab.borca?.session)
+    return s
+      ? [
+          {
+            id: s.id,
+            title: s.title.slice(0, 120),
+            role: s.role,
+            machine: s.machine,
+            state: s.live.state,
+            coarse: tab.state,
+            activity: tab.activity ?? null,
+            since: s.live.stateSince
+          }
+        ]
+      : []
+  })
 }
 
 const FLAG_RANK = { permission: 0, stalled: 1, offline: 2 } as const
@@ -58,12 +95,25 @@ export function webStoreCards(
   const out: WebBoardCard[] = match.tasks.map(({ task, project, tabs: matched }) => {
     const sources = [...new Set(matched.map((m) => m.card))]
     const tabs = matched.map((m) => m.tab)
+    const sessions = webSessions(task)
     const flag = worstFlag(sources)
     const stage = storeTaskShownStage(task)
     const attention =
-      flag?.kind === 'permission' || flag?.kind === 'stalled' || stage === 'needs-you'
+      flag?.kind === 'permission' ||
+      flag?.kind === 'stalled' ||
+      stage === 'needs-you' ||
+      sessions.some((s) => s.coarse === 'permission')
+    // Borca sessions count for the live line like the Herdr tabs do.
     const progress = cardLiveProgress(
-      tabs.map((t) => ({ ...t, stateSince: t.since })),
+      [
+        ...tabs.map((t) => ({ ...t, stateSince: t.since })),
+        ...sessions.map((s) => ({
+          tab: s.title,
+          state: s.coarse,
+          ...(s.activity ? { activity: s.activity } : {}),
+          ...(s.since !== null ? { stateSince: s.since } : {})
+        }))
+      ],
       null
     )
     return {
@@ -90,7 +140,8 @@ export function webStoreCards(
         unassigned: task.unassigned,
         needsYou: task.needsYou?.question ?? null,
         prs: task.prs.length,
-        importedFrom: task.importedFrom
+        importedFrom: task.importedFrom,
+        ...(sessions.length > 0 ? { sessions } : {})
       }
     }
   })

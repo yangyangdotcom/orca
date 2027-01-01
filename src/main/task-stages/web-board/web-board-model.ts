@@ -296,7 +296,13 @@ export function webBoardBots(
       {
         stage: card.stage,
         flag: card.flag,
-        tabs: card.tabs.map((t) => ({ state: t.state, stateSince: t.since }))
+        tabs: [
+          ...card.tabs.map((t) => ({ state: t.state, stateSince: t.since })),
+          ...(card.store?.sessions ?? []).map((s) => ({
+            state: s.coarse,
+            stateSince: s.since ?? undefined
+          }))
+        ]
       },
       card.hidden !== null
     )

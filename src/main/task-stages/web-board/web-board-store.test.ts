@@ -208,6 +208,50 @@ describe('phone board with the task store', () => {
     expect(lane.visible.hiddenCount).toBe(0)
   })
 
+  it('lists Borca sessions on store cards (title, state, machine), read-only, and a trust prompt needs Ben', () => {
+    const data = store()
+    const session = (id: string, machine: string, state: 'working' | 'trust') => ({
+      id,
+      backend: 'borca' as const,
+      title: `${id}-title`,
+      role: 'client',
+      machine,
+      bot: 'mayou',
+      status: 'running' as const,
+      terminal: `term_${id}`,
+      startedAt: FIXTURE_NOW - 60_000,
+      live: { state, activity: null, stateSince: FIXTURE_NOW - 30_000, lastMessage: null }
+    })
+    data.projects[0]!.open.push({
+      ...storeBoardTask(storeTask({ id: 'ZHY-7', title: 'Remote', needsYou: null, links: [] })),
+      sessions: [
+        session('ZHY-7-s1', 'mac-mini', 'working'),
+        session('ZHY-7-s2', 'desktop', 'trust')
+      ]
+    })
+    const view = new WebBoardModel().build(snapshot(data), FIXTURE_NOW)
+    const card = view.cards.find((c) => c.key === 'store:ZHY-7')!
+    expect(card.store!.sessions).toEqual([
+      expect.objectContaining({
+        id: 'ZHY-7-s1',
+        machine: 'mac-mini',
+        state: 'working',
+        coarse: 'working'
+      }),
+      expect.objectContaining({
+        id: 'ZHY-7-s2',
+        machine: 'desktop',
+        state: 'trust',
+        coarse: 'permission'
+      })
+    ])
+    expect(card.attention).toBe(true)
+    expect(card.activity).toBe('Trust prompt: Ben answers it')
+    // Sessions are not readable terminals on the phone (no /api/tab for them).
+    expect([...webBoardTerminals(view)].some((t) => t.includes('ZHY-7'))).toBe(false)
+    expect(WEB_BOARD_CLIENT_JS).toContain('data-borca-session')
+  })
+
   it('searches History per project and refuses other projects', () => {
     expect(webStoreHistory(store(), 'zhy', 'old-4')!.map((e) => e.id)).toEqual(['ZHY-90'])
     expect(webStoreHistory(store(), 'zhy', '')!).toHaveLength(2)
