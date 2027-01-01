@@ -1,6 +1,9 @@
 import { DEFAULT_BOTS_CONFIG, resolveTaskStagesBots } from '#shared/task-stages/task-stages-bots'
 import type { TaskStagesSnapshot } from '#shared/task-stages/task-stages-types'
-import { storeBoardTask } from '#shared/task-stages/task-store/task-store-board'
+import {
+  storeBoardTask,
+  type StoreBoardSession
+} from '#shared/task-stages/task-store/task-store-board'
 import type { StoreTask } from '#shared/task-stages/task-store/task-store-types'
 import type { TaskStageCardModel } from './task-stage-card-model'
 
@@ -333,6 +336,79 @@ export function emptyStoreSnapshot(): TaskStagesSnapshot {
         open: [],
         history: []
       }))
+    }
+  }
+}
+
+/**
+ * Borca-managed sessions (docs/borca-terminals-pilot.md), made up: ZHY-241 has a Borca client
+ * session working beside its Herdr tab; ZHY-242 has a Borca review session waiting on a prompt.
+ */
+export function sessionsSnapshot(): TaskStagesSnapshot {
+  const snapshot = storeSnapshot()
+  const zhy = snapshot.taskStore!.projects[0]!
+  const session = (
+    id: string,
+    title: string,
+    role: string,
+    live: StoreBoardSession['live']
+  ): StoreBoardSession => ({
+    id,
+    backend: 'borca',
+    title,
+    role,
+    machine: 'desktop',
+    bot: 'mayou',
+    status: 'running',
+    terminal: `term_fixture_${id}`,
+    startedAt: now - 25 * 60_000,
+    live
+  })
+  const open = zhy.open.map((t) =>
+    t.id === 'ZHY-241'
+      ? {
+          ...t,
+          sessions: [
+            session('ZHY-241-s1', 'ZHY-241-mayou-brade-client', 'client', {
+              state: 'working',
+              activity: 'Edit',
+              stateSince: now - 3 * 60_000 - 12_000,
+              lastMessage: null
+            })
+          ]
+        }
+      : t
+  )
+  open.splice(1, 0, {
+    ...open[0]!,
+    id: 'ZHY-242',
+    title: 'Club ranking export',
+    stage: 'build',
+    needsYou: null,
+    prs: [],
+    lastNote: null,
+    links: [],
+    revision: 2,
+    sessions: [
+      session('ZHY-242-s1', 'ZHY-242-mayou-ranking-review', 'review', {
+        state: 'permission',
+        activity: null,
+        stateSince: now - 90_000,
+        lastMessage: 'May I run pnpm test in the fixture repo?'
+      })
+    ]
+  })
+  return {
+    ...snapshot,
+    taskStore: {
+      projects: [
+        {
+          ...zhy,
+          bots: ['zhy', 'fanqie', 'xiaoyao', 'zhangxin', 'mayou', 'lele', 'jinbaolai', 'vision'],
+          open
+        },
+        ...snapshot.taskStore!.projects.slice(1)
+      ]
     }
   }
 }

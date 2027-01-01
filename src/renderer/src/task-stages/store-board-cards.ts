@@ -8,7 +8,9 @@ import {
   type StoreBoardData,
   type StoreTaskTabs
 } from '#shared/task-stages/task-store/task-store-board'
-import type { TaskFlag } from '#shared/task-stages/task-stages-types'
+import type { TaskFlag, TaskStageTaskSnapshot } from '#shared/task-stages/task-stages-types'
+import { borcaSessionTabs } from '#shared/task-stages/sessions/borca-session-tabs'
+import { herdrBoardCards } from './bots-board-model'
 import { visibleHerdrCards, type BoardHiddenCards } from './board-hide-finished-model'
 import type { ResolvedStageIds, TaskStageCardModel } from './task-stage-card-model'
 
@@ -49,7 +51,12 @@ function storeCard(
   const { task, project } = match
   const sources = [...new Set(match.tabs.map((t) => t.card))]
   const first = sources[0]
-  const tabs = match.tabs.map((t) => t.tab)
+  // Borca-managed sessions (docs/borca-terminals-pilot.md) sit beside the linked Herdr tabs.
+  const borcaTabs = borcaSessionTabs(task)
+  const tabs = [...borcaTabs, ...match.tabs.map((t) => t.tab)]
+  const borcaFlag: TaskFlag = borcaTabs.some((t) => t.state === 'permission')
+    ? { kind: 'permission' }
+    : null
   const withRepo = sources.find((c) => c.repo)
   const withPr = sources.find((c) => c.pr)
   const stage = storeTaskShownStage(task)
@@ -66,7 +73,7 @@ function storeCard(
     // The Stages view column of this stage; null when Ben's board has no such column.
     statusId: resolved?.[stage] ?? null,
     writable: false,
-    flag: worstFlag(sources),
+    flag: worstFlag(sources) ?? borcaFlag,
     steps: sources.find((c) => c.steps)?.steps ?? null,
     override: null,
     ...(withRepo?.repo ? { repo: withRepo.repo } : {}),
@@ -114,11 +121,19 @@ export function storeBoardCards(args: {
   return { cards, storeProjects: match.storeProjects }
 }
 
+/** Herdr tasks Orca matched to a worktree: in the Stages view they are upstream worktree cards. */
+export type StagesLinkedCards = {
+  cardsByWorktreeId: Readonly<Record<string, TaskStageCardModel>>
+  tasks: readonly TaskStageTaskSnapshot[]
+}
+
 /**
  * The cards the Stages view mounts in its lanes (use-herdr-lane-cards.tsx): Herdr-only cards
  * after the hide filter, plus one card per open store task in its stage's column. Matching runs
  * over every Herdr-only card, hidden or not, so a claimed tab never comes back on a hidden card.
- * Without store tasks this is exactly visibleHerdrCards(), the pre-store behaviour.
+ * With `linked`, the Herdr tabs of worktree cards can join a store card too (their worktree card
+ * is then hidden, storeClaimedWorktreeIds). Without store tasks this is exactly
+ * visibleHerdrCards(), the pre-store behaviour.
  */
 export function stagesViewCards(args: {
   herdrOnlyCards: readonly TaskStageCardModel[]
@@ -127,13 +142,15 @@ export function stagesViewCards(args: {
   store: StoreBoardData | undefined
   bots: TaskStagesBots | null | undefined
   resolved: ResolvedStageIds | null
+  linked?: StagesLinkedCards
 }): readonly TaskStageCardModel[] {
   const plain = visibleHerdrCards(args.herdrOnlyCards, args.hidden, args.showHidden)
   if (!args.bots || !args.store) {
     return plain
   }
+  const linked = args.linked ? linkedWorktreeCards(args.herdrOnlyCards, args.linked) : []
   const merged = storeBoardCards({
-    cards: args.herdrOnlyCards,
+    cards: [...args.herdrOnlyCards, ...linked],
     store: args.store,
     bots: args.bots,
     resolved: args.resolved
@@ -141,7 +158,60 @@ export function stagesViewCards(args: {
   if (merged.storeProjects.size === 0) {
     return plain
   }
+  const linkedKeys = new Set(linked.map((c) => c.key))
   const storeCards = merged.cards.filter((c) => c.storeTask)
-  const herdr = merged.cards.filter((c) => !c.storeTask)
+  // Worktree cards stay upstream cards; only their claimed tabs moved onto the store card.
+  const herdr = merged.cards.filter((c) => !c.storeTask && !linkedKeys.has(c.key))
   return [...storeCards, ...visibleHerdrCards(herdr, args.hidden, args.showHidden)]
+}
+
+function linkedWorktreeCards(
+  herdrOnlyCards: readonly TaskStageCardModel[],
+  linked: StagesLinkedCards
+): TaskStageCardModel[] {
+  const all = herdrBoardCards({
+    herdrOnlyCards: [],
+    cardsByWorktreeId: linked.cardsByWorktreeId,
+    tasks: linked.tasks
+  })
+  const own = new Set(herdrOnlyCards.map((c) => c.key))
+  return all.filter((c) => !own.has(c.key))
+}
+
+/**
+ * Worktree ids whose upstream card would only repeat a store task in the Stages view: every tab
+ * on the worktree card is a Herdr tab, and a store task linked all of them. A worktree card that
+ * still holds another tab (or an Orca terminal) stays. Empty with the store off or without tasks.
+ */
+export function storeClaimedWorktreeIds(args: {
+  herdrOnlyCards: readonly TaskStageCardModel[]
+  linked: StagesLinkedCards
+  store: StoreBoardData | undefined
+  bots: TaskStagesBots | null | undefined
+}): Set<string> {
+  const out = new Set<string>()
+  if (!args.bots || !args.store) {
+    return out
+  }
+  const linked = linkedWorktreeCards(args.herdrOnlyCards, args.linked)
+  if (linked.length === 0) {
+    return out
+  }
+  const merged = storeBoardCards({
+    cards: [...args.herdrOnlyCards, ...linked],
+    store: args.store,
+    bots: args.bots
+  })
+  if (merged.storeProjects.size === 0) {
+    return out
+  }
+  const left = new Map(merged.cards.filter((c) => !c.storeTask).map((c) => [c.key, c]))
+  for (const card of linked) {
+    const full = card.worktreeId ? args.linked.cardsByWorktreeId[card.worktreeId] : undefined
+    const onlyHerdrTabs = full !== undefined && full.tabs.length === card.tabs.length
+    if (card.worktreeId && onlyHerdrTabs && card.tabs.length > 0 && !left.has(card.key)) {
+      out.add(card.worktreeId)
+    }
+  }
+  return out
 }

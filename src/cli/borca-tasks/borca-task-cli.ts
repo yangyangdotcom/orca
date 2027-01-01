@@ -13,6 +13,7 @@ import {
 } from './borca-task-client'
 import { dryRunImportOffline } from './borca-task-offline-import'
 import { formatTask, formatTaskList, formatImportReport, formatEvents } from './borca-task-format'
+import { BORCA_SESSION_USAGE, runSessionCommand } from './borca-session-cli'
 
 /**
  * `orca borca-task …`: the bots' command for Borca's task store (docs/borca-task-store.md).
@@ -40,10 +41,13 @@ Commands:
   unlink  <id> --terminal <t> [--machine <m>]
   events  <id>
   import  --file <export.json> [--dry-run] [--offline]   (Ben: --as admin)
+  session <start|list|get|read|send|wait|close|backend> …  (Borca terminals; see session --help)
 
 Every write takes --if-revision <n> to refuse a stale update.
 Options: --json  --token-file <f>  --url <http://127.0.0.1:6791>  --store-dir <dir>
-Exit codes: 0 ok, 1 error, 2 invalid, 3 not found, 4 conflict, 5 auth, 6 Borca unavailable.
+Exit codes: 0 ok, 1 error, 2 invalid, 3 not found, 4 conflict, 5 auth, 6 Borca unavailable,
+7 session refused (not idle), 8 bot uses Herdr, 9 session wait timed out,
+10 session start/send/close outcome unknown (do not fall back to Herdr).
 `
 
 const VALUE_FLAGS = new Set([
@@ -77,7 +81,19 @@ const VALUE_FLAGS = new Set([
   'tab',
   'role',
   'if-revision',
-  'file'
+  'file',
+  'cwd',
+  'prompt',
+  'prompt-file',
+  'model',
+  'slug',
+  'lines',
+  'until',
+  'timeout',
+  'backend',
+  'task',
+  'if',
+  'bot'
 ])
 const BOOL_FLAGS = new Set([
   'json',
@@ -86,6 +102,7 @@ const BOOL_FLAGS = new Set([
   'clear-needs-you',
   'dry-run',
   'offline',
+  'all',
   'help'
 ])
 const REPEATABLE = new Set(['pr', 'remove-pr'])
@@ -239,6 +256,7 @@ type Call = (
   path: string,
   body?: unknown
 ) => Promise<Record<string, unknown>>
+export type { Call as TaskCliCall }
 type Ctx = { io: Io; args: ParsedArgs; call: Call; json: boolean }
 type Handler = (ctx: Ctx) => Promise<string>
 
@@ -388,6 +406,15 @@ const HANDLERS: Record<string, Handler> = {
     const res = await ctx.call('GET', `/v1/tasks/${taskId(ctx.args)}/events`)
     return show(ctx, res, 'events', () => formatEvents(res.events))
   },
+  session: (ctx) =>
+    runSessionCommand({
+      positionals: [...ctx.args.positionals],
+      value: (name) => value(ctx.args, name),
+      bool: (name) => ctx.args.bools.has(name),
+      text: (name) => textOption(ctx.io, ctx.args, name),
+      call: (method, path, body) => ctx.call(method, path, body),
+      json: ctx.json
+    }),
   import: async (ctx) => {
     const exportJson = parseJsonFile(ctx.io, requiredFile(ctx.args))
     const dry = ctx.args.bools.has('dry-run')
@@ -431,7 +458,9 @@ async function runCommand(io: Io, args: ParsedArgs): Promise<string> {
     },
     io.env
   )
-  const call: Call = (method, path, body) => callTaskApi(target, method, path, body, io.fetch)
+  // session wait long-polls up to 50 s per request.
+  const call: Call = (method, path, body) =>
+    callTaskApi(target, method, path, body, io.fetch, path.endsWith('/wait') ? 70_000 : 30_000)
   return handler({ io, args, call, json })
 }
 
@@ -453,6 +482,10 @@ export async function runBorcaTaskCli(
   try {
     const args = parseTaskCliArgs(argv)
     json = args.bools.has('json')
+    if (args.command === 'session' && (args.bools.has('help') || args.positionals.length === 0)) {
+      full.stdout(BORCA_SESSION_USAGE)
+      return args.bools.has('help') ? EXIT.ok : EXIT.usage
+    }
     if (args.bools.has('help') || args.command === 'help' || args.command === null) {
       full.stdout(BORCA_TASK_USAGE)
       return args.command === null && !args.bools.has('help') ? EXIT.usage : EXIT.ok
@@ -464,7 +497,7 @@ export async function runBorcaTaskCli(
       error instanceof TaskCliError ? error : new TaskCliError(EXIT.error, errorMessage(error))
     full.stderr(
       json
-        ? `${JSON.stringify({ ok: false, error: { code: cli.code, message: cli.message, exitCode: cli.exitCode } })}\n`
+        ? `${JSON.stringify({ ok: false, error: { code: cli.code, message: cli.message, exitCode: cli.exitCode, ...cli.extra } })}\n`
         : `orca borca-task: ${cli.message}\n`
     )
     return cli.exitCode

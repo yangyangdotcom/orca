@@ -1,0 +1,546 @@
+import { errorMessage } from '#shared/errors/error-message'
+import {
+  decideClose,
+  decideSend,
+  waitSatisfied,
+  type BorcaSessionLiveState
+} from '#shared/task-stages/sessions/borca-session-gate'
+import type { StoreSessionLive } from '#shared/task-stages/task-store/task-store-board'
+import type { FoundSession } from '#shared/task-stages/task-store/task-store-sessions'
+import {
+  STORE_LIMITS,
+  TaskStoreError,
+  actorOf,
+  type StoreIdentity,
+  type StoreTask
+} from '#shared/task-stages/task-store/task-store-types'
+import type { TaskStore } from '../task-store/task-store'
+import {
+  backendForBot,
+  parseBorcaSessionBackend,
+  type BorcaSessionBackend
+} from './borca-sessions-config'
+import { BorcaSessionTracker, type Track } from './borca-session-tracker'
+import {
+  DEFAULT_FS,
+  KEY,
+  MAX_WAIT_SLICE_MS,
+  ROLE,
+  SCREEN_LINES,
+  invalid,
+  createFailure,
+  refused,
+  sendNotSubmitted,
+  unavailable
+} from './borca-session-errors'
+import { BorcaSendGuard } from './borca-send-guard'
+import { planSessionStart, type SessionStartPlan } from './borca-session-start'
+import type { SessionRuntimeDeps, SessionView, StartSessionInput } from './borca-session-types'
+
+export type {
+  PingRequest,
+  SessionRuntimeConfig,
+  SessionRuntimeDeps,
+  SessionView,
+  StartSessionInput
+} from './borca-session-types'
+
+/**
+ * Borca-managed Claude sessions (docs/borca-terminals-pilot.md): the rules behind the bots'
+ * `session` commands. One instance per app; it owns no files (session records live in the task
+ * store) and starts nothing on its own: every terminal comes from an explicit bot or Ben request.
+ */
+
+export class BorcaSessionRuntime {
+  private locks = new Map<string, Promise<unknown>>()
+  /** Starts between "recorded" and "terminal created": sync must not fail those records. */
+  private startsInFlight = 0
+  private readonly tracker: BorcaSessionTracker
+
+  constructor(private readonly deps: SessionRuntimeDeps) {
+    this.tracker = new BorcaSessionTracker(
+      deps,
+      (id) => this.startsInFlight > 0 || this.locks.has(id.toUpperCase())
+    )
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
+  private get fs(): NonNullable<SessionRuntimeDeps['fs']> {
+    return this.deps.fs ?? DEFAULT_FS
+  }
+
+  private log(message: string): void {
+    this.deps.log?.(`borca-sessions: ${message}`)
+  }
+
+  private requireStore(): TaskStore {
+    const config = this.deps.config()
+    if (!config.enabled || !config.sessions.enabled) {
+      throw unavailable('Borca sessions are off (task-stages.json sessions.enabled)')
+    }
+    const store = this.deps.store()
+    if (!store) {
+      throw unavailable('the Borca task store is not open')
+    }
+    return store
+  }
+
+  /** Live state of a session for the board; null when this process does not track it. */
+  live(sessionId: string): StoreSessionLive | null {
+    return this.tracker.live(sessionId)
+  }
+
+  /** Re-attaches to the open sessions of the store (after launch or a config reload). */
+  sync(): Promise<void> {
+    return this.tracker.sync()
+  }
+
+  dispose(): void {
+    this.tracker.dispose()
+  }
+
+  // ─── Requests ────────────────────────────────────────────────────────────
+
+  private lock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+    const id = sessionId.toUpperCase()
+    const previous = this.locks.get(id) ?? Promise.resolve()
+    const run = previous.then(fn, fn)
+    const settled = run.catch(() => {})
+    this.locks.set(id, settled)
+    void settled.then(() => {
+      if (this.locks.get(id) === settled) {
+        this.locks.delete(id)
+      }
+    })
+    return run
+  }
+
+  /** Backend a bot's next session uses, after the config and an explicit --backend. */
+  backendFor(identity: StoreIdentity, bot: string, requested: string | null): BorcaSessionBackend {
+    const config = this.deps.config()
+    const configured =
+      config.enabled && config.sessions.enabled ? backendForBot(config.sessions, bot) : 'herdr'
+    if (requested === null) {
+      return configured
+    }
+    const parsed = parseBorcaSessionBackend(requested)
+    if (!parsed) {
+      throw invalid('backend must be borca (orca) or herdr')
+    }
+    // --backend may only step down to Herdr; Borca terminals need the bot to be in the pilot.
+    if (parsed === 'borca' && configured !== 'borca' && identity.kind !== 'admin') {
+      return 'herdr'
+    }
+    return parsed
+  }
+
+  async start(
+    identity: StoreIdentity,
+    taskId: string,
+    input: StartSessionInput
+  ): Promise<{ session: SessionView; reused: boolean; warning?: string }> {
+    const store = this.requireStore()
+    if (!KEY.test(input.key)) {
+      throw invalid('key must be 1–128 letters, digits or ._:@- (start with a letter or digit)')
+    }
+    if (!ROLE.test(input.role)) {
+      throw invalid('role must be lower-case letters, digits or -, e.g. client, server, review')
+    }
+    if (input.prompt !== null && input.prompt.length > STORE_LIMITS.sendText) {
+      throw new TaskStoreError(
+        'too-large',
+        `the prompt is longer than ${STORE_LIMITS.sendText} characters`
+      )
+    }
+    const task = store.get(identity, taskId)
+    // A retry with a known key answers from the record, before any other check can differ.
+    const previous = store
+      .listSessions(identity, { task: task.id })
+      .find((f) => f.session.key === input.key)
+    if (previous) {
+      return { session: this.view(previous.project, previous), reused: true }
+    }
+    const plan = await planSessionStart(
+      {
+        config: this.deps.config(),
+        port: this.deps.port(),
+        fs: this.fs,
+        backendFor: (who, bot, requested) => this.backendFor(who, bot, requested)
+      },
+      identity,
+      task,
+      input
+    )
+    this.startsInFlight += 1
+    try {
+      return await this.startReserved(identity, store, task, input, plan)
+    } finally {
+      this.startsInFlight -= 1
+    }
+  }
+
+  private async startReserved(
+    identity: StoreIdentity,
+    store: TaskStore,
+    task: StoreTask,
+    input: StartSessionInput,
+    plan: SessionStartPlan
+  ): Promise<{ session: SessionView; reused: boolean; warning?: string }> {
+    const { project, bot, machine, title, realCwd, account } = plan
+    const port = this.deps.port()
+    const reserved = await store.reserveSession(identity, task.id, {
+      key: input.key,
+      machine,
+      title,
+      role: input.role,
+      bot,
+      cwd: realCwd,
+      model: input.model,
+      account: account.key
+    })
+    if (reserved.reused) {
+      return {
+        session: this.view(project, { task: reserved.task, session: reserved.session }),
+        reused: true
+      }
+    }
+    const session = reserved.session
+    return this.lock(session.id, async () => {
+      let created
+      try {
+        created = await port.create({
+          cwd: realCwd,
+          title,
+          env: {
+            CLAUDE_CONFIG_DIR: account.configDir,
+            BORCA_PROJECT: project,
+            BORCA_TASK: task.id,
+            BORCA_SESSION: session.id,
+            BORCA_BOT: bot
+          },
+          envToDelete: [
+            'HC_TERMINAL_ID',
+            'WMUX_PTY_ID',
+            'WMUX_WORKSPACE_ID',
+            'WMUX_WORKSPACE_NAME',
+            'WMUX_SURFACE_ID',
+            'GH_TOKEN',
+            'GITHUB_TOKEN'
+          ],
+          model: input.model,
+          prompt: input.prompt
+        })
+      } catch (error) {
+        const failed = createFailure(error, { id: session.id, task: task.id, title })
+        await store
+          .patchSession(project, null, session.id, {
+            status: 'failed',
+            closedAt: new Date(this.now()).toISOString(),
+            closeReason: failed.closeReason
+          })
+          .catch(() => {})
+        this.log(`start of ${session.id} failed: ${failed.closeReason}`)
+        throw failed.error
+      }
+      let warning: string | undefined
+      let saved: FoundSession = { task: reserved.task, session }
+      try {
+        saved = await store.patchSession(project, null, session.id, {
+          terminal: created.handle,
+          status: 'running'
+        })
+      } catch (error) {
+        // The terminal runs; do not start another one. The handle is returned for the bot/Ben.
+        warning = `terminal ${created.handle} started but could not be recorded (${errorMessage(error)}); do not retry, tell Ben`
+        saved = {
+          task: reserved.task,
+          session: { ...session, terminal: created.handle, status: 'running' }
+        }
+      }
+      const track = this.tracker.track(project, saved.session, true, 'starting')
+      if (track) {
+        track.paneKey = created.paneKey ?? track.paneKey
+        track.ptyRef = created.ptyId ?? track.ptyRef
+        track.lastBotWriteAt = this.now()
+        if (input.prompt) {
+          track.pendingSendSince = this.now()
+        }
+        void this.tracker.refresh(track)
+      }
+      this.log(
+        `started ${session.id} (${title}) in ${realCwd} as ${account.key} for ${actorOf(identity)}`
+      )
+      return { session: this.view(project, saved), reused: false, ...(warning ? { warning } : {}) }
+    })
+  }
+
+  private view(project: string, found: FoundSession): SessionView {
+    const { task, session } = found
+    const live =
+      this.live(session.id) ??
+      (session.status === 'closed' || session.status === 'failed'
+        ? { state: 'exited' as const, activity: null, stateSince: null, lastMessage: null }
+        : {
+            state: session.status === 'starting' ? ('starting' as const) : ('unknown' as const),
+            activity: null,
+            stateSince: null,
+            lastMessage: null
+          })
+    return {
+      id: session.id,
+      task: task.id,
+      project,
+      backend: 'borca',
+      bot: session.bot,
+      title: session.title,
+      role: session.role,
+      machine: session.machine,
+      cwd: session.cwd,
+      model: session.model,
+      account: session.account,
+      status: session.status,
+      terminal: session.terminal,
+      claudeSessionId: session.claudeSessionId,
+      startedAt: session.startedAt,
+      closedAt: session.closedAt,
+      closeReason: session.closeReason,
+      live
+    }
+  }
+
+  list(
+    identity: StoreIdentity,
+    options: { task?: string; all?: boolean; project?: string }
+  ): SessionView[] {
+    const store = this.requireStore()
+    return store
+      .listSessions(identity, {
+        ...(options.task ? { task: options.task } : {}),
+        ...(options.project ? { project: options.project } : {}),
+        openOnly: !options.all
+      })
+      .map((f) => this.view(f.project, f))
+  }
+
+  async get(identity: StoreIdentity, sessionId: string): Promise<SessionView> {
+    const store = this.requireStore()
+    const found = store.getSession(identity, sessionId)
+    const track = this.tracker.find(found.session.id)
+    if (track) {
+      await this.tracker.refresh(track)
+    }
+    return this.view(found.project, found)
+  }
+
+  private liveTrack(
+    identity: StoreIdentity,
+    sessionId: string
+  ): { found: FoundSession & { project: string }; track: Track | null } {
+    const store = this.requireStore()
+    const found = store.getSession(identity, sessionId)
+    const track = this.tracker.find(found.session.id) ?? null
+    return { found, track }
+  }
+
+  async read(
+    identity: StoreIdentity,
+    sessionId: string,
+    lines: number
+  ): Promise<{ session: string; lines: number; output: string; state: BorcaSessionLiveState }> {
+    const { found, track } = this.liveTrack(identity, sessionId)
+    if (!track || !found.session.terminal) {
+      throw new TaskStoreError(
+        'invalid-state',
+        `session ${found.session.id} has no live terminal`,
+        {
+          state: 'exited'
+        }
+      )
+    }
+    const n = Math.max(1, Math.min(500, Math.floor(lines)))
+    const screen = await this.deps.port().readScreen(track.handle, n)
+    await this.tracker.refresh(track)
+    return {
+      session: found.session.id,
+      lines: n,
+      output: screen.text.split('\n').slice(-n).join('\n'),
+      state: track.live.state
+    }
+  }
+
+  /**
+   * Types text into the session only if Claude is idle. The gate runs on facts read in this call;
+   * Orca's writer then calls back before the paste and again before Enter (borca-send-guard.ts).
+   * Anything that moved before the paste refuses the send with nothing typed; something unsafe
+   * after it keeps Enter back and reports the text as typed but not sent.
+   */
+  async send(
+    identity: StoreIdentity,
+    sessionId: string,
+    text: string
+  ): Promise<{ session: string; sent: true; delivered: boolean; state: BorcaSessionLiveState }> {
+    if (text.trim() === '') {
+      throw invalid('the text to send is empty')
+    }
+    if (text.length > STORE_LIMITS.sendText) {
+      throw new TaskStoreError(
+        'too-large',
+        `the text is longer than ${STORE_LIMITS.sendText} characters`
+      )
+    }
+    const { found, track } = this.liveTrack(identity, sessionId)
+    if (found.session.status === 'closed' || found.session.status === 'failed') {
+      throw refused('closed', 'exited', 'the session is closed')
+    }
+    if (!track) {
+      throw refused(
+        found.session.status === 'starting' ? 'starting' : 'unknown',
+        'unknown',
+        'Borca has no live terminal for this session'
+      )
+    }
+    return this.lock(track.sessionId, async () => {
+      const port = this.deps.port()
+      const { facts, row } = await this.tracker.gather(track)
+      const decision = decideSend(facts)
+      if (!decision.ok) {
+        throw refused(decision.reason, decision.state, decision.message)
+      }
+      const guard = BorcaSendGuard.forTrack(port, track, row!)
+      const before = { pending: track.pendingSendSince, botWrite: track.lastBotWriteAt }
+      try {
+        await port.send(track.handle, text, () => {
+          const why = guard.check()
+          if (why) {
+            throw new Error(why)
+          }
+          const at = this.now()
+          track.pendingSendSince = guard.passed === 1 ? at : track.pendingSendSince
+          // Every passed check precedes a Borca write (the paste, then Enter): its input is Borca's.
+          track.lastBotWriteAt = at
+        })
+      } catch (error) {
+        const why = guard.refusal ?? errorMessage(error).slice(0, 200)
+        const outcome = guard.outcome()
+        if (outcome !== 'nothing') {
+          throw sendNotSubmitted(track.sessionId, outcome, why, track.live.state)
+        }
+        track.pendingSendSince = before.pending
+        track.lastBotWriteAt = before.botWrite
+        throw guard.refusal
+          ? refused('working', 'unknown', why)
+          : new TaskStoreError('refused', `nothing was typed: ${why}`, {
+              reason: 'write-refused',
+              state: track.live.state
+            })
+      }
+      // Read once after sending: did Claude pick it up (a new state, or the text on screen)?
+      const probe = text.trim().split('\n')[0]!.slice(0, 40)
+      let delivered = false
+      try {
+        const after = await port.readScreen(track.handle, SCREEN_LINES)
+        const rowAfter = track.paneKey ? port.agentRow(track.paneKey) : null
+        delivered =
+          (rowAfter !== null && rowAfter.stateStartedAt > (row?.stateStartedAt ?? 0)) ||
+          (probe !== '' && after.text.includes(probe))
+      } catch {
+        delivered = false
+      }
+      await this.tracker.refresh(track)
+      return { session: track.sessionId, sent: true as const, delivered, state: track.live.state }
+    })
+  }
+
+  /** Long-poll slice: returns when idle-or-blocked is reached or after `timeoutMs` (≤ 50 s). */
+  async wait(
+    identity: StoreIdentity,
+    sessionId: string,
+    timeoutMs: number
+  ): Promise<{
+    session: string
+    reached: boolean
+    state: BorcaSessionLiveState
+    pendingSend: boolean
+  }> {
+    const { found, track } = this.liveTrack(identity, sessionId)
+    if (!track) {
+      return {
+        session: found.session.id,
+        reached: true,
+        state: this.view(found.project, found).live.state,
+        pendingSend: false
+      }
+    }
+    const deadline = this.now() + Math.max(0, Math.min(MAX_WAIT_SLICE_MS, timeoutMs))
+    for (;;) {
+      await this.tracker.refresh(track)
+      const state = this.tracker.find(track.sessionId) ? track.live.state : 'exited'
+      const pendingSend = track.pendingSendSince !== null
+      if (waitSatisfied(state) && !pendingSend) {
+        return { session: track.sessionId, reached: true, state, pendingSend }
+      }
+      const left = deadline - this.now()
+      if (left <= 0 || this.tracker.disposed) {
+        return { session: track.sessionId, reached: false, state, pendingSend }
+      }
+      await this.tracker.changedOrAfter(Math.min(left, 1_000))
+    }
+  }
+
+  /** Closes the terminal only when the session is idle (or Claude already exited). */
+  async close(identity: StoreIdentity, sessionId: string): Promise<{ session: SessionView }> {
+    const store = this.requireStore()
+    const { found, track } = this.liveTrack(identity, sessionId)
+    if (found.session.status === 'closed' || found.session.status === 'failed') {
+      throw new TaskStoreError(
+        'invalid-state',
+        `session ${found.session.id} is already ${found.session.status}`
+      )
+    }
+    const closedAt = (): string => new Date(this.now()).toISOString()
+    if (!track) {
+      // Nothing live to close (e.g. the terminal vanished in a restart): record it closed.
+      const saved = await store.patchSession(found.project, identity, found.session.id, {
+        status: 'closed',
+        closedAt: closedAt(),
+        closeReason: `closed by ${actorOf(identity)} (no live terminal)`
+      })
+      return { session: this.view(found.project, { ...saved }) }
+    }
+    return this.lock(track.sessionId, async () => {
+      const { facts } = await this.tracker.gather(track)
+      const decision = decideClose(facts)
+      const shellOnly = !decision.ok && decision.reason === 'shell'
+      if (!decision.ok && !shellOnly) {
+        throw refused(decision.reason, decision.state, decision.message)
+      }
+      track.closing = true
+      const saved = await store.patchSession(found.project, identity, found.session.id, {
+        status: 'closed',
+        closedAt: closedAt(),
+        closeReason: `closed by ${actorOf(identity)}`
+      })
+      if (!facts.ptyExited) {
+        try {
+          await this.deps.port().close(track.handle)
+        } catch (error) {
+          this.log(`close of ${track.handle} failed: ${errorMessage(error)}`)
+        }
+      }
+      this.tracker.untrack(track)
+      return { session: this.view(found.project, saved) }
+    })
+  }
+
+  /** Desktop Jump: reveal the session's Orca terminal. */
+  async focus(identity: StoreIdentity, sessionId: string): Promise<boolean> {
+    const { track } = this.liveTrack(identity, sessionId)
+    if (!track) {
+      return false
+    }
+    return this.deps.port().focus(track.handle)
+  }
+}

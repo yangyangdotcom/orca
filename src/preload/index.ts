@@ -243,6 +243,12 @@ const api = {
     listLinearTeams: () => ipcRenderer.invoke('taskStages:listLinearTeams'),
     createLinearIssueForTask: (args) =>
       ipcRenderer.invoke('taskStages:createLinearIssueForTask', args),
+    storeCreateTask: (args) => ipcRenderer.invoke('taskStages:storeCreateTask', args),
+    storeCloseTask: (args) => ipcRenderer.invoke('taskStages:storeCloseTask', args),
+    storeAssignTask: (args) => ipcRenderer.invoke('taskStages:storeAssignTask', args),
+    borcaReadSession: (id) => ipcRenderer.invoke('taskStages:borcaReadSession', id),
+    borcaFocusSession: (id) => ipcRenderer.invoke('taskStages:borcaFocusSession', id),
+    borcaSendSession: (id, text) => ipcRenderer.invoke('taskStages:borcaSendSession', id, text),
     onChanged: (listener) =>
       subscribeToIpc('taskStages:changed', (_event, snapshot) => listener(snapshot))
   } satisfies TaskStagesApi

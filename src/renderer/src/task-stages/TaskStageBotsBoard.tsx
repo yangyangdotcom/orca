@@ -17,6 +17,7 @@ import type { TaskStageCardModel } from './task-stage-card-model'
 import { useTaskStagesStore } from './task-stages-store'
 import { setBotsSelection } from './use-board-view'
 import { BotTaskRow, Since } from './BotTaskRow'
+import { BorcaNewTaskButton } from './BorcaTaskActions'
 
 const LANE_STATE_STYLE: Record<BotLaneState, string> = {
   'needs-you': 'bg-amber-500/20 text-amber-700 dark:text-amber-300',
@@ -39,11 +40,14 @@ function useLaneStateLabel(): (state: BotLaneState) => string {
 
 function BotLaneColumn({
   lane,
-  fill
+  fill,
+  canCreate = false
 }: {
   lane: BotLane<TaskStageCardModel>
   /** Single-project view: lanes fill the board height and scroll on their own. */
   fill: boolean
+  /** The task store is on and this lane's project store is readable: offer "+ New task". */
+  canCreate?: boolean
 }): React.JSX.Element {
   const t = useTranslate()
   const stateLabel = useLaneStateLabel()
@@ -86,6 +90,9 @@ function BotLaneColumn({
       <div
         className={`min-h-0 px-2 pb-1 pt-2 ${fill ? 'scrollbar-sleek flex-1 overflow-y-auto' : ''}`}
       >
+        {canCreate && lane.project ? (
+          <BorcaNewTaskButton project={lane.project} bot={lane.id} />
+        ) : null}
         {lane.current.map((card) => (
           <HerdrTaskCard key={card.key} card={card} />
         ))}
@@ -303,7 +310,16 @@ export function TaskStageBotsBoard({
                 className={`flex items-start gap-3 ${single ? 'h-full' : 'overflow-x-auto pb-1'}`}
               >
                 {section.lanes.map((lane) => (
-                  <BotLaneColumn key={lane.id} lane={lane} fill={single} />
+                  <BotLaneColumn
+                    key={lane.id}
+                    lane={lane}
+                    fill={single}
+                    canCreate={
+                      taskStore?.projects.some(
+                        (p) => p.project === section.project.id && p.status === 'ok'
+                      ) === true
+                    }
+                  />
                 ))}
               </div>
             </div>

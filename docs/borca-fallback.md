@@ -25,7 +25,9 @@ Upstream Orca features can write outside the profile. Agent status hooks (**Sett
 
 ## Fallback / uninstall (zero data loss)
 
-**Immediate 1-step fallback: quit Borca.** No export, migration or config change is needed.
+**Immediate 1-step fallback: quit Borca.** No export, migration or config change is needed for sessions that run in Herdr.
+
+**Borca-managed sessions (Phase 3 pilot, docs/borca-terminals-pilot.md) are the exception.** A Claude session that Borca started in its own terminal runs inside Borca, not in Herdr, so quitting Borca completely also ends it. Before quitting: let it reach idle, note its Claude session id (`orca borca-task session get <id>`), and if the work must go on, resume it in a Herdr tab with `claude --resume <id>` under the **same** `CLAUDE_CONFIG_DIR`. To stop new sessions from starting in Borca, switch the bot back to Herdr in `task-stages.json` (`"sessions": { "bots": { "mayou": "herdr" } }`) or turn the pilot off (`"sessions": { "enabled": false }`); Herdr tabs and the Herdr/wmux ping hooks are never touched by this feature.
 
 - **Windows (DESKTOP-DR4BFHS):** choose **File → Exit** in the app menu, or **Quit** from the Borca system tray icon if it is shown.
 - **macOS (MacBook Pro):** choose **Borca → Quit Borca**, or press **Cmd+Q**.

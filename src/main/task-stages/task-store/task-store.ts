@@ -4,6 +4,7 @@ import { errorMessage } from '#shared/errors/error-message'
 import {
   storeBoardProject,
   unavailableStoreProject,
+  type SessionLiveLookup,
   type StoreBoardData
 } from '#shared/task-stages/task-store/task-store-board'
 import type {
@@ -34,6 +35,16 @@ import {
   type ProjectState
 } from '#shared/task-stages/task-store/task-store-mutations'
 import { linkStoreTab, unlinkStoreTab } from '#shared/task-stages/task-store/task-store-links'
+import {
+  findSession,
+  listStoreSessions,
+  patchStoreSession,
+  requireVisibleSession,
+  reserveStoreSession,
+  type FoundSession,
+  type ReserveSessionInput,
+  type SessionPatch
+} from '#shared/task-stages/task-store/task-store-sessions'
 import { parseStoreRegistry, parseTaskId } from '#shared/task-stages/task-store/task-store-registry'
 import {
   TASK_STORE_SCHEMA_VERSION,
@@ -41,6 +52,7 @@ import {
   type StoreEvent,
   type StoreIdentity,
   type StoreRegistry,
+  type StoreSession,
   type StoreTask,
   type StoreTaskState
 } from '#shared/task-stages/task-store/task-store-types'
@@ -172,12 +184,12 @@ export class TaskStore {
     return [...this.projects.values()].flatMap((p) => (p.kind === 'ok' ? [p.state.registry] : []))
   }
 
-  /** Board data for the snapshot: every project, readable or not. */
-  boardData(): StoreBoardData {
+  /** Board data for the snapshot: every project, readable or not. `live`: Borca sessions' state. */
+  boardData(live?: SessionLiveLookup): StoreBoardData {
     return {
       projects: [...this.projects.entries()].map(([id, p]) =>
         p.kind === 'ok'
-          ? storeBoardProject(p.state.registry, p.state.file)
+          ? storeBoardProject(p.state.registry, p.state.file, live)
           : unavailableStoreProject(id, p.name, p.error)
       )
     }
@@ -367,6 +379,88 @@ export class TaskStore {
   async unlink(identity: StoreIdentity, id: string, input: UnlinkTabInput): Promise<StoreTask> {
     const project = this.projectFor(identity, id)
     return (await this.write(project, (s, now) => unlinkStoreTab(s, identity, id, input, now))).task
+  }
+
+  // Borca-managed sessions (docs/borca-terminals-pilot.md). The record is written before the
+  // terminal starts; a retried start with the same key finds it in the same write queue.
+
+  /** The project an identity's session request acts on (Ben: by the session's task id). */
+  projectOfSession(identity: StoreIdentity, sessionId: string): string {
+    const taskId = sessionId.replace(/-s\d{1,4}$/i, '')
+    return this.projectFor(identity, taskId)
+  }
+
+  async reserveSession(
+    identity: StoreIdentity,
+    taskId: string,
+    input: ReserveSessionInput
+  ): Promise<{ task: StoreTask; session: StoreSession; reused: boolean }> {
+    const project = this.projectFor(identity, taskId)
+    let result: { session: StoreSession; reused: boolean } | null = null
+    const m = await this.write(project, (s, now) => {
+      const r = reserveStoreSession(s, identity, taskId, input, now)
+      result = { session: r.session, reused: r.reused }
+      return r
+    })
+    return { task: m.task, ...result! }
+  }
+
+  /** identity null: a change Borca made itself (terminal exited, Claude session id learned). */
+  async patchSession(
+    project: string,
+    identity: StoreIdentity | null,
+    sessionId: string,
+    patch: SessionPatch
+  ): Promise<{ task: StoreTask; session: StoreSession }> {
+    let session: StoreSession | null = null
+    const m = await this.write(project, (s, now) => {
+      const r = patchStoreSession(s, identity, sessionId, patch, now)
+      session = r.session
+      return r
+    })
+    return { task: m.task, session: session! }
+  }
+
+  getSession(identity: StoreIdentity, sessionId: string): FoundSession & { project: string } {
+    const project = this.projectOfSession(identity, sessionId)
+    const p = this.loaded(project)
+    return { ...requireVisibleSession(p.state, identity, sessionId), project }
+  }
+
+  /** Any session by id in a project, without a caller (the runtime's own bookkeeping). */
+  findSessionInProject(project: string, sessionId: string): FoundSession | null {
+    const p = this.projects.get(project)
+    return p?.kind === 'ok' ? findSession(p.state, sessionId) : null
+  }
+
+  listSessions(
+    identity: StoreIdentity,
+    options: { task?: string; openOnly?: boolean; project?: string } = {}
+  ): (FoundSession & { project: string })[] {
+    const project = options.task
+      ? this.projectFor(identity, options.task)
+      : this.projectFor(identity, null, options.project)
+    const p = this.loaded(project)
+    return listStoreSessions(p.state, identity, options).map((f) => ({ ...f, project }))
+  }
+
+  /** Every open (starting/running) session of every readable project, for the runtime. */
+  allOpenSessions(): (FoundSession & { project: string })[] {
+    const out: (FoundSession & { project: string })[] = []
+    for (const [project, p] of this.projects) {
+      if (p.kind !== 'ok') {
+        continue
+      }
+      for (const found of listStoreSessions(p.state, { kind: 'admin' }, { openOnly: true })) {
+        out.push({ ...found, project })
+      }
+    }
+    return out
+  }
+
+  registryOf(project: string): StoreRegistry | null {
+    const p = this.projects.get(project)
+    return p?.kind === 'ok' ? p.state.registry : null
   }
 
   /** Ben only. dryRun reports the counts and writes nothing. */

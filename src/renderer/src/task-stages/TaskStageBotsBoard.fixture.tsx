@@ -2,16 +2,42 @@ import { defineFixture } from '../component-fixtures/component-fixture'
 import { TaskStageBotsBoard } from './TaskStageBotsBoard'
 import { useTaskStagesStore } from './task-stages-store'
 import { NO_HIDDEN_CARDS } from './board-hide-finished-model'
-import { CARDS, baseSnapshot, emptyStoreSnapshot, storeSnapshot } from './bots-board-fixtures'
+import {
+  CARDS,
+  baseSnapshot,
+  emptyStoreSnapshot,
+  sessionsSnapshot,
+  storeSnapshot
+} from './bots-board-fixtures'
+import { storeBoardCards } from './store-board-cards'
+import { HerdrTaskCard } from './HerdrTaskCard'
+import { BorcaNewTaskButton } from './BorcaTaskActions'
 
-function seed(selection: string, withStore = false): () => void {
-  const snapshot = withStore ? storeSnapshot : baseSnapshot
+const BORCA_OUTPUT = [
+  '⏺ Update(src/brade/results.ts)',
+  '  ⎿  Updated src/brade/results.ts with 12 additions',
+  '⏺ Bash(pnpm test brade)',
+  '  ⎿  ✓ 14 passed'
+].join('\n')
+
+function seed(selection: string, withStore: boolean | 'sessions' = false): () => void {
+  const snapshot =
+    withStore === 'sessions' ? sessionsSnapshot : withStore ? storeSnapshot : baseSnapshot
   return () => {
     Reflect.set(window.api, 'taskStages', {
       snapshot: async () => snapshot(),
       onChanged: () => () => undefined,
       readHerdrTab: async () => ({ ok: true, output: '● Bash(pnpm test)\n  ⎿  Running…' }),
-      focusHerdrTab: async () => ({ ok: true })
+      focusHerdrTab: async () => ({ ok: true }),
+      borcaReadSession: async () => ({ ok: true, output: BORCA_OUTPUT }),
+      borcaFocusSession: async () => ({ ok: true }),
+      borcaSendSession: async () => ({
+        ok: false,
+        error: 'refused (working): Claude is working on a turn'
+      }),
+      storeCreateTask: async () => ({ ok: true, id: 'ZHY-243' }),
+      storeCloseTask: async () => ({ ok: true, id: 'ZHY-241' }),
+      storeAssignTask: async () => ({ ok: true, id: 'ZHY-241' })
     })
     useTaskStagesStore.setState({
       snapshot: snapshot(),
@@ -82,6 +108,55 @@ export const zhyTaskStoreOverview = defineFixture({
       <div className="bg-background p-3" style={{ height: 620, width: 2330 }}>
         <TaskStageBotsBoard />
       </div>
+    </div>
+  )
+})
+
+/** Phase 3: a Borca-terminal session beside a Herdr tab, and one waiting on a prompt. */
+export const zhyBorcaSessions = defineFixture({
+  width: 1280,
+  setup: () => {
+    seed('zhy', 'sessions')()
+    // Three lanes only, so the pilot bot's lane fits the screenshot.
+    const snapshot = sessionsSnapshot()
+    const keep = new Set(['zhy', 'mayou', 'lele'])
+    useTaskStagesStore.setState({
+      snapshot: {
+        ...snapshot,
+        bots: { ...snapshot.bots!, bots: snapshot.bots!.bots.filter((b) => keep.has(b.id)) }
+      }
+    })
+  },
+  render: () => (
+    <div className="bg-background p-3" style={{ height: 600 }}>
+      <TaskStageBotsBoard />
+    </div>
+  )
+})
+
+function sessionCard(id: string) {
+  const snapshot = sessionsSnapshot()
+  return storeBoardCards({
+    cards: CARDS,
+    store: snapshot.taskStore,
+    bots: snapshot.bots!
+  }).cards.find((c) => c.storeTask?.id === id)!
+}
+
+/** Desktop buttons: + New task on a lane, and an open store card with Mark done / Assign to bot. */
+export const borcaDesktopButtons = defineFixture({
+  width: 760,
+  setup: seed('zhy', 'sessions'),
+  render: () => (
+    <div className="flex items-start gap-3 bg-background p-3">
+      <section className="w-[288px] shrink-0 rounded-lg border border-worktree-sidebar-border bg-worktree-sidebar/40 p-2">
+        <div className="mb-2 text-[12px] font-semibold text-foreground">@zhy Lele 乐乐</div>
+        <BorcaNewTaskButton project="zhy" bot="lele" defaultOpen />
+        <BorcaNewTaskButton project="zhy" bot="lele" />
+      </section>
+      <section className="w-[420px] shrink-0 rounded-lg border border-worktree-sidebar-border bg-worktree-sidebar/40 p-2">
+        <HerdrTaskCard card={sessionCard('ZHY-241')} defaultExpanded />
+      </section>
     </div>
   )
 })

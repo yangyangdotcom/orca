@@ -1,0 +1,90 @@
+import type { TaskStagesConfig } from '../task-stages-config'
+import type { TaskStoreController } from '../task-store/task-store-controller'
+import { BorcaPingOutbox } from './borca-ping-outbox'
+import { BorcaSessionRuntime, type SessionRuntimeConfig } from './borca-session-runtime'
+import { runtimeConfigOf } from './borca-session-runtime-config'
+import {
+  createOrcaTerminalPort,
+  type AgentRowSource,
+  type OrcaRuntimeRef
+} from './borca-terminal-port-orca'
+import type { BorcaTerminalPort } from './borca-terminal-port'
+
+/**
+ * Builds Borca-managed sessions for task-stages-ipc.ts (docs/borca-terminals-pilot.md). Inert
+ * until task-stages.json has `sessions.enabled: true` *and* the task store is on: until then the
+ * task API's session routes answer 503 with the Herdr hint and nothing subscribes to anything.
+ */
+
+const PUBLISH_THROTTLE_MS = 500
+
+export type BorcaSessions = {
+  runtime: BorcaSessionRuntime
+  /** The runtime when sessions are on, else null (the task API then answers 503). */
+  active: () => BorcaSessionRuntime | null
+  onConfig: (config: TaskStagesConfig | null) => Promise<void>
+  dispose: () => void
+}
+
+export function createBorcaSessions(deps: {
+  taskStore: () => TaskStoreController
+  /** Republish the last snapshot with fresh board data. */
+  republish: () => void
+  log: (message: string) => void
+  /** Orca's runtime and agent-status store (task-stages-ipc.ts passes the app's). */
+  orca: { runtime: () => OrcaRuntimeRef | null; agentRows: AgentRowSource }
+  /** Tests inject a fake instead of Orca's runtime. */
+  port?: BorcaTerminalPort
+}): BorcaSessions {
+  // Computed once per config reload: the runtime reads it on every request and poll.
+  let current: SessionRuntimeConfig = runtimeConfigOf(null)
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const port = deps.port ?? createOrcaTerminalPort(deps.orca)
+  const runtimeConfig = (): SessionRuntimeConfig => current
+  const outbox = new BorcaPingOutbox({
+    root: () => deps.taskStore().store?.root ?? null,
+    config: () => runtimeConfig().sessions.pings,
+    registry: (project) => deps.taskStore().store?.registryOf(project) ?? null,
+    localMachine: () => runtimeConfig().sessions.machine ?? runtimeConfig().localMachine,
+    log: deps.log
+  })
+  const runtime = new BorcaSessionRuntime({
+    store: () => deps.taskStore().store,
+    config: runtimeConfig,
+    port: () => port,
+    ping: (request) => void outbox.enqueue(request),
+    onLiveChange: () => {
+      if (!timer) {
+        timer = setTimeout(() => {
+          timer = null
+          deps.republish()
+        }, PUBLISH_THROTTLE_MS)
+        timer.unref?.()
+      }
+    },
+    log: deps.log
+  })
+  const on = (): boolean => {
+    const c = runtimeConfig()
+    return c.enabled && c.sessions.enabled
+  }
+  return {
+    runtime,
+    active: () => (on() ? runtime : null),
+    onConfig: async (next) => {
+      current = runtimeConfigOf(next)
+      await runtime.sync()
+      const store = deps.taskStore().store
+      if (on() && store && runtimeConfig().sessions.pings.enabled) {
+        await outbox.resume(store.registries().map((r) => r.project.id))
+      }
+    },
+    dispose: () => {
+      runtime.dispose()
+      outbox.dispose()
+      if (timer) {
+        clearTimeout(timer)
+      }
+    }
+  }
+}

@@ -1,6 +1,10 @@
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { StoreBoardData } from '#shared/task-stages/task-store/task-store-board'
+import type {
+  SessionLiveLookup,
+  StoreBoardData
+} from '#shared/task-stages/task-store/task-store-board'
+import type { BorcaSessionRuntime } from '../sessions/borca-session-runtime'
 import type { LinearImportOptions } from '#shared/task-stages/task-store/task-store-linear-import'
 import { seedStoreRegistry } from '#shared/task-stages/task-store/task-store-registry'
 import type { StoreRegistry } from '#shared/task-stages/task-store/task-store-types'
@@ -25,6 +29,10 @@ export type TaskStoreControllerDeps = {
   onChange: () => void
   interfaces?: () => InterfaceMap
   now?: () => number
+  /** Borca-managed sessions behind the task API (null while sessions are off). */
+  sessions?: () => BorcaSessionRuntime | null
+  /** Live state of Borca sessions for the board data. */
+  sessionLive?: SessionLiveLookup
 }
 
 export type TaskStoreSyncInput = {
@@ -65,7 +73,7 @@ export class TaskStoreController {
 
   /** Board data while the store is open; undefined while it is off (the board then ignores it). */
   boardData(): StoreBoardData | undefined {
-    return this.running?.store.boardData()
+    return this.running?.store.boardData(this.deps.sessionLive)
   }
 
   /** The open store, for tests and the in-process CLI-free import path. */
@@ -160,7 +168,8 @@ export class TaskStoreController {
     const api = new TaskStoreApiServer({
       store: running.store,
       tokens: () => this.tokens,
-      importOptions: () => this.importOptions()
+      importOptions: () => this.importOptions(),
+      ...(this.deps.sessions ? { sessions: this.deps.sessions } : {})
     })
     try {
       const bound = await api.listen(hosts, config.api.port)

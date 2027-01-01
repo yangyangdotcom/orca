@@ -11,6 +11,8 @@ import { TaskStageStepStrip } from './TaskStageStepStrip'
 import { HerdrCardLiveLine } from './HerdrCardLiveLine'
 import { documentVisibility, startOutputAutoRefresh } from './herdr-output-auto-refresh'
 import { BorcaTaskDetails, BorcaTaskSummary } from './BorcaTaskCardInfo'
+import { BorcaTaskActions } from './BorcaTaskActions'
+import { isBorcaTab } from '#shared/task-stages/sessions/borca-session-tabs'
 
 const STATE_PILL: Record<SessionState, string> = {
   working: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
@@ -22,6 +24,19 @@ const STATE_PILL: Record<SessionState, string> = {
 }
 
 const OUTPUT_LINES = 15
+
+/** "borca:ZHY-241-s1" → "ZHY-241-s1" (a Borca-managed session row). */
+function borcaSessionOf(terminal: string): string | null {
+  return terminal.startsWith('borca:') ? terminal.slice('borca:'.length) : null
+}
+
+/** "Herdr · a, b", "Borca · c" or both, for the collapsed card's second line. */
+function tabsLine(tabs: HerdrTabSummary[]): { herdr: string[]; borca: string[] } {
+  return {
+    herdr: tabs.filter((tab) => !isBorcaTab(tab)).map((tab) => tab.tab),
+    borca: tabs.filter((tab) => isBorcaTab(tab)).map((tab) => tab.tab)
+  }
+}
 
 type TabOutput =
   | { terminal: string; status: 'loading' }
@@ -70,9 +85,12 @@ export function HerdrTaskCard({
       setOutput({ terminal, status: 'loading' })
     }
     const api = window.api?.taskStages
-    const result = api
-      ? api.readHerdrTab(terminal)
-      : Promise.resolve({ ok: false, output: '', error: 'Herdr is not available' })
+    const borcaSession = borcaSessionOf(terminal)
+    const result = !api
+      ? Promise.resolve({ ok: false, output: '', error: 'Herdr is not available' })
+      : borcaSession
+        ? api.borcaReadSession(borcaSession)
+        : api.readHerdrTab(terminal)
     inFlightRef.current += 1
     return result
       .then((res) => {
@@ -143,9 +161,12 @@ export function HerdrTaskCard({
   const jump = (terminal: string): void => {
     setJumpError(null)
     const api = window.api?.taskStages
-    const result = api
-      ? api.focusHerdrTab(terminal)
-      : Promise.resolve({ ok: false, error: 'Herdr is not available' })
+    const borcaSession = borcaSessionOf(terminal)
+    const result = !api
+      ? Promise.resolve({ ok: false, error: 'Herdr is not available' })
+      : borcaSession
+        ? api.borcaFocusSession(borcaSession)
+        : api.focusHerdrTab(terminal)
     result
       .then((res) => {
         if (!res.ok) {
@@ -156,6 +177,8 @@ export function HerdrTaskCard({
   }
 
   const current = output && output.terminal === selected ? output : null
+  const names = tabsLine(tabs)
+  const selectedBorca = selected ? borcaSessionOf(selected) : null
 
   return (
     <div
@@ -203,9 +226,20 @@ export function HerdrTaskCard({
           <span className="min-w-0 flex-1 truncate">
             {store && tabs.length === 0
               ? t('taskStages.store.noTabs', 'No Herdr tab linked yet')
-              : t('taskStages.herdrCard.tabs', 'Herdr · {{tabs}}', {
-                  tabs: card.tabNames.join(', ')
-                })}
+              : [
+                  names.borca.length > 0
+                    ? t('taskStages.sessions.tabs', 'Borca · {{tabs}}', {
+                        tabs: names.borca.join(', ')
+                      })
+                    : null,
+                  names.herdr.length > 0 || names.borca.length === 0
+                    ? t('taskStages.herdrCard.tabs', 'Herdr · {{tabs}}', {
+                        tabs: names.herdr.join(', ')
+                      })
+                    : null
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
           </span>
           {!expanded ? <HerdrClaudeAccountPill card={card} /> : null}
         </span>
@@ -234,6 +268,7 @@ export function HerdrTaskCard({
             </div>
           ) : null}
           {store ? <BorcaTaskDetails task={store} /> : null}
+          {store ? <BorcaTaskActions task={store} /> : null}
           <HerdrClaudeAccountPicker card={card} />
           {linearCreate && !store ? <HerdrLinearIssueCreate card={card} /> : null}
           <ul className="space-y-0.5">
@@ -253,24 +288,40 @@ export function HerdrTaskCard({
                 >
                   <span className="min-w-0 truncate text-foreground">{tab.tab}</span>
                   <span className="shrink-0 text-muted-foreground">{tab.role}</span>
+                  {tab.borca ? (
+                    <span
+                      data-task-stages-backend="borca"
+                      className="shrink-0 rounded border border-worktree-sidebar-border px-1 font-medium text-foreground"
+                    >
+                      {t('taskStages.sessions.badge', 'Borca')}
+                    </span>
+                  ) : null}
                   <span
-                    data-task-stages-tab-state={tab.state}
+                    data-task-stages-tab-state={tab.borca?.state ?? tab.state}
                     className={`ml-auto shrink-0 rounded px-1 ${STATE_PILL[tab.state]}`}
                   >
-                    {tab.state}
+                    {tab.borca?.state ?? tab.state}
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => jump(tab.terminal)}
-                  title={t('taskStages.herdrCard.jumpHint', 'Jump to {{tab}} in Herdr', {
-                    tab: tab.tab
-                  })}
+                  title={
+                    tab.borca
+                      ? t('taskStages.sessions.jumpHint', 'Show {{tab}} in Borca', { tab: tab.tab })
+                      : t('taskStages.herdrCard.jumpHint', 'Jump to {{tab}} in Herdr', {
+                          tab: tab.tab
+                        })
+                  }
                   className="shrink-0 cursor-pointer rounded border border-worktree-sidebar-border px-1 text-3xs text-foreground hover:bg-foreground/8"
                 >
                   {t('taskStages.herdrCard.jump', 'Jump')}
                 </button>
-                {tab.state === 'permission' ? (
+                {tab.state === 'permission' && tab.borca ? (
+                  <span className="text-3xs text-status-warning-text">
+                    {t('taskStages.sessions.answerInTerminal', 'Answer it in the terminal (Jump)')}
+                  </span>
+                ) : tab.state === 'permission' ? (
                   <HerdrPermissionButtons
                     terminal={tab.terminal}
                     tabName={tab.tab}
@@ -318,6 +369,17 @@ export function HerdrTaskCard({
                 terminal={selected}
                 tabName={tabs.find((tab) => tab.terminal === selected)?.tab ?? selected}
                 onSent={() => void load(selected)}
+                {...(selectedBorca
+                  ? {
+                      // Borca sessions: typed only if Claude is idle (the same gate as bots).
+                      send: (text: string) =>
+                        window.api?.taskStages?.borcaSendSession(selectedBorca, text) ??
+                        Promise.resolve({
+                          ok: false,
+                          error: t('taskStages.store.unavailable', 'Borca is not available')
+                        })
+                    }
+                  : {})}
               />
             </div>
           ) : null}
