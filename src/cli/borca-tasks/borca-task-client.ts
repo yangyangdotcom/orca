@@ -19,7 +19,9 @@ export class TaskCliError extends Error {
   constructor(
     readonly exitCode: number,
     message: string,
-    readonly code: string = 'error'
+    readonly code: string = 'error',
+    /** Extra fields of an API error (a refusal's reason and state). */
+    readonly extra: Record<string, unknown> = {}
   ) {
     super(message)
     this.name = 'TaskCliError'
@@ -34,7 +36,13 @@ export const EXIT = {
   notFound: 3,
   conflict: 4,
   auth: 5,
-  unavailable: 6
+  unavailable: 6,
+  /** Session commands (docs/borca-terminals-pilot.md): not idle, nothing typed. */
+  refused: 7,
+  /** Session commands: this bot's new sessions use Herdr. */
+  useHerdr: 8,
+  /** session wait: still not idle or blocked when the timeout ran out. */
+  timeout: 9
 } as const
 
 export function exitCodeOfApiError(code: string): number {
@@ -53,6 +61,12 @@ export function exitCodeOfApiError(code: string): number {
       return EXIT.auth
     case 'unavailable':
       return EXIT.unavailable
+    case 'refused':
+      return EXIT.refused
+    case 'use-herdr':
+      return EXIT.useHerdr
+    case 'timeout':
+      return EXIT.timeout
     default:
       return EXIT.error
   }
@@ -173,7 +187,8 @@ export async function callTaskApi(
   method: 'GET' | 'POST' | 'PATCH',
   path: string,
   body?: unknown,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs = 30_000
 ): Promise<Record<string, unknown>> {
   let response: Response
   try {
@@ -186,7 +201,7 @@ export async function callTaskApi(
         ...(body !== undefined ? { 'Content-Type': 'application/json; charset=utf-8' } : {})
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(30_000)
+      signal: AbortSignal.timeout(timeoutMs)
     })
   } catch (error) {
     throw new TaskCliError(
@@ -207,7 +222,8 @@ export async function callTaskApi(
     const error = asPlainRecord(record.error) ?? {}
     const code = typeof error.code === 'string' ? error.code : `http-${response.status}`
     const message = typeof error.message === 'string' ? error.message : `HTTP ${response.status}`
-    throw new TaskCliError(exitCodeOfApiError(code), message, code)
+    const { code: _code, message: _message, ...extra } = error
+    throw new TaskCliError(exitCodeOfApiError(code), message, code, extra)
   }
   return record
 }
