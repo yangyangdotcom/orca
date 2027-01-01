@@ -181,6 +181,33 @@ describe('phone board with the task store', () => {
     expect(webBoardTerminals(view).has('t3w')).toBe(true)
   })
 
+  it('keeps an old open task without tabs visible (not hidden), as on the desktop', () => {
+    const old = iso(FIXTURE_NOW - 30 * 24 * 60 * 60_000)
+    const data = store()
+    data.projects[0]!.open.push(
+      storeBoardTask(
+        storeTask({
+          id: 'ZHY-5',
+          title: 'Backlog',
+          needsYou: null,
+          links: [],
+          updatedAt: old,
+          stage: 'plan'
+        })
+      )
+    )
+    const view = new WebBoardModel().build(snapshot(data), FIXTURE_NOW)
+    expect(view.cards.find((c) => c.key === 'store:ZHY-5')).toMatchObject({
+      hidden: null,
+      tabs: []
+    })
+    const lane = view
+      .bots!.sections.find((s) => s.id === 'zhy')!
+      .lanes.find((l) => l.id === 'mayou')!
+    expect(lane.visible.others).toContain('store:ZHY-5')
+    expect(lane.visible.hiddenCount).toBe(0)
+  })
+
   it('searches History per project and refuses other projects', () => {
     expect(webStoreHistory(store(), 'zhy', 'old-4')!.map((e) => e.id)).toEqual(['ZHY-90'])
     expect(webStoreHistory(store(), 'zhy', '')!).toHaveLength(2)

@@ -130,6 +130,8 @@ export type StoreRegistryBot = {
   /** "machine/space" entries (Herdr), lower-case machine. */
   spaces: { machine: string; space: string }[]
   herdrPrefix?: string
+  /** Game names that identify this bot in issue titles (task-store-bot-aliases.ts). */
+  aliases?: string[]
 }
 
 export type StoreRegistry = {

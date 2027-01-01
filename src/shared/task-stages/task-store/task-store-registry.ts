@@ -1,5 +1,6 @@
 import { asPlainRecord, isPlainRecord } from '../../validation/plain-record'
 import type { TaskStagesBots } from '../task-stages-bots'
+import { DEFAULT_BOT_ALIASES } from './task-store-bot-aliases'
 import {
   TASK_STORE_SCHEMA_VERSION,
   type StoreIdentity,
@@ -25,6 +26,22 @@ export const DEFAULT_LEAD_BOTS: Readonly<Record<string, string>> = {
   duricor: 'duricor',
   ditlo: 'ditlo',
   whippets: 'whippets'
+}
+
+/**
+ * Bot ids of the seeded Bots registry per project (task-stages-bots.ts DEFAULT_BOTS), for code
+ * that cannot load that module: the plain Node CLI, whose build cannot load its bundled icons.
+ * A test keeps this list equal to DEFAULT_BOTS.
+ */
+export const DEFAULT_PROJECT_BOT_IDS: Readonly<Record<string, readonly string[]>> = {
+  zhy: ['zhy', 'fanqie', 'xiaoyao', 'zhangxin', 'mayou', 'lele', 'jinbaolai', 'vision'],
+  duricor: [
+    'duricor',
+    '78de0b09-f5e2-41a2-9e43-a5413ae7ac77',
+    'dc4cbd99-dc2c-4768-8a5c-9c7283029de0'
+  ],
+  ditlo: ['ditlo'],
+  whippets: ['whippets']
 }
 
 const PROJECT_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/
@@ -84,7 +101,8 @@ export function seedStoreRegistry(bots: TaskStagesBots, projectId: string): Stor
       id: b.id,
       name: b.name,
       spaces: b.spaces.map((s) => ({ machine: s.machine, space: s.space })),
-      ...(b.herdrPrefix ? { herdrPrefix: b.herdrPrefix } : {})
+      ...(b.herdrPrefix ? { herdrPrefix: b.herdrPrefix } : {}),
+      ...(DEFAULT_BOT_ALIASES[b.id] ? { aliases: [...DEFAULT_BOT_ALIASES[b.id]!] } : {})
     }))
   if (members.length === 0) {
     return null
@@ -129,7 +147,14 @@ export function parseStoreRegistry(value: unknown, projectId: string): StoreRegi
       id: b.id,
       name: text(b.name, 200) ?? b.id,
       spaces,
-      ...(text(b.herdrPrefix, 64) ? { herdrPrefix: text(b.herdrPrefix, 64)! } : {})
+      ...(text(b.herdrPrefix, 64) ? { herdrPrefix: text(b.herdrPrefix, 64)! } : {}),
+      ...(Array.isArray(b.aliases)
+        ? {
+            aliases: b.aliases
+              .flatMap((a: unknown) => (text(a, 60) ? [text(a, 60)!] : []))
+              .slice(0, 20)
+          }
+        : {})
     })
   }
   if (!bots.some((b) => b.id === leadBot)) {

@@ -237,7 +237,7 @@ export class WebBoardModel {
       }
     }
     // Borca task store: projects with store tasks show them; others keep these Herdr cards.
-    const merged = webStoreCards(cards, snapshot.taskStore, snapshot.bots, hideOptions)
+    const merged = webStoreCards(cards, snapshot.taskStore, snapshot.bots)
     return {
       enabled: true,
       bots: snapshot.bots ? webBoardBots(merged.cards, snapshot.bots, merged.storeProjects) : null,

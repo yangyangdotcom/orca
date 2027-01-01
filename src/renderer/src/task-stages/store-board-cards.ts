@@ -2,20 +2,24 @@ import { botOfHerdrCard } from '#shared/task-stages/task-stages-bot-board'
 import type { TaskStagesBots } from '#shared/task-stages/task-stages-bots'
 import {
   matchStoreTasks,
-  storeTaskHidden,
+  remainingCardFlag,
   storeTaskLaneBot,
   storeTaskShownStage,
   type StoreBoardData,
   type StoreTaskTabs
 } from '#shared/task-stages/task-store/task-store-board'
 import type { TaskFlag } from '#shared/task-stages/task-stages-types'
-import type { TaskStageCardModel } from './task-stage-card-model'
+import { visibleHerdrCards, type BoardHiddenCards } from './board-hide-finished-model'
+import type { ResolvedStageIds, TaskStageCardModel } from './task-stage-card-model'
 
 /**
- * Desktop Bots view cards when the task store is on (docs/borca-task-store.md, "Board"): each
- * open store task becomes one card in its owner's lane, carrying the live Herdr tabs it is linked
- * to; those tabs leave their Herdr cards. Projects with no store tasks keep their Herdr cards
+ * Desktop board cards when the task store is on (docs/borca-task-store.md, "Board"): each open
+ * store task becomes one card carrying the live Herdr tabs it is linked to; those tabs leave their
+ * Herdr cards, so a task never shows twice. Projects with no store tasks keep their Herdr cards
  * untouched, so an empty, disabled or unreadable store changes nothing.
+ *
+ * Open store tasks are never hidden by "hide finished and idle": most imported Linear backlog has
+ * no tab and an old update time, and would otherwise vanish at once. Finished tasks are in History.
  */
 
 export const STORE_CARD_KEY_PREFIX = 'store:'
@@ -39,7 +43,8 @@ function worstFlag(cards: readonly TaskStageCardModel[]): TaskFlag {
 
 function storeCard(
   match: StoreTaskTabs<TaskStageCardModel>,
-  bots: TaskStagesBots
+  bots: TaskStagesBots,
+  resolved: ResolvedStageIds | null
 ): TaskStageCardModel {
   const { task, project } = match
   const sources = [...new Set(match.tabs.map((t) => t.card))]
@@ -47,6 +52,7 @@ function storeCard(
   const tabs = match.tabs.map((t) => t.tab)
   const withRepo = sources.find((c) => c.repo)
   const withPr = sources.find((c) => c.pr)
+  const stage = storeTaskShownStage(task)
   return {
     key: `${STORE_CARD_KEY_PREFIX}${task.id}`,
     worktreeId: null,
@@ -55,9 +61,10 @@ function storeCard(
     task: task.title,
     tabNames: tabs.map((t) => t.tab),
     tabs,
-    stage: storeTaskShownStage(task),
+    stage,
     reason: 'Borca task store',
-    statusId: null,
+    // The Stages view column of this stage; null when Ben's board has no such column.
+    statusId: resolved?.[stage] ?? null,
     writable: false,
     flag: worstFlag(sources),
     steps: sources.find((c) => c.steps)?.steps ?? null,
@@ -70,10 +77,9 @@ function storeCard(
 }
 
 export type StoreBoardCards = {
+  /** Store cards first, then the Herdr cards (or what is left of them). */
   cards: TaskStageCardModel[]
-  /** Keys the hide rule hides among the store cards (Herdr cards keep their own rule). */
-  hiddenKeys: Set<string>
-  /** Projects whose lanes come from the store; they get the Live | History switch. */
+  /** Projects whose cards come from the store; they get the Live | History switch. */
   storeProjects: Set<string>
 }
 
@@ -81,9 +87,8 @@ export function storeBoardCards(args: {
   cards: readonly TaskStageCardModel[]
   store: StoreBoardData | undefined
   bots: TaskStagesBots
-  /** The snapshot's time, so hiding does not depend on when the renderer happens to render. */
-  now: number
-  hideFinishedAfterHours: number
+  /** For the Stages view: the column each store card's stage maps to. */
+  resolved?: ResolvedStageIds | null
 }): StoreBoardCards {
   const match = matchStoreTasks(
     args.cards,
@@ -92,30 +97,51 @@ export function storeBoardCards(args: {
     (card) => botOfHerdrCard(args.bots, card)?.project ?? null
   )
   if (match.storeProjects.size === 0) {
-    return { cards: [...args.cards], hiddenKeys: new Set(), storeProjects: match.storeProjects }
+    return { cards: [...args.cards], storeProjects: match.storeProjects }
   }
-  const hiddenKeys = new Set<string>()
-  const cards: TaskStageCardModel[] = []
-  for (const m of match.tasks) {
-    const card = storeCard(m, args.bots)
-    const attention = card.flag?.kind === 'permission' || card.flag?.kind === 'stalled'
-    if (
-      storeTaskHidden(m.task, card.tabs, {
-        now: args.now,
-        hideFinishedAfterHours: args.hideFinishedAfterHours,
-        attention
-      })
-    ) {
-      hiddenKeys.add(card.key)
-    }
-    cards.push(card)
-  }
+  const cards = match.tasks.map((m) => storeCard(m, args.bots, args.resolved ?? null))
   for (const card of match.remaining) {
     cards.push(
       card.tabs.length === card.tabNames.length
         ? card
-        : { ...card, tabNames: card.tabs.map((t) => t.tab) }
+        : {
+            ...card,
+            tabNames: card.tabs.map((t) => t.tab),
+            flag: remainingCardFlag(card.flag, card.tabs)
+          }
     )
   }
-  return { cards, hiddenKeys, storeProjects: match.storeProjects }
+  return { cards, storeProjects: match.storeProjects }
+}
+
+/**
+ * The cards the Stages view mounts in its lanes (use-herdr-lane-cards.tsx): Herdr-only cards
+ * after the hide filter, plus one card per open store task in its stage's column. Matching runs
+ * over every Herdr-only card, hidden or not, so a claimed tab never comes back on a hidden card.
+ * Without store tasks this is exactly visibleHerdrCards(), the pre-store behaviour.
+ */
+export function stagesViewCards(args: {
+  herdrOnlyCards: readonly TaskStageCardModel[]
+  hidden: BoardHiddenCards
+  showHidden: boolean
+  store: StoreBoardData | undefined
+  bots: TaskStagesBots | null | undefined
+  resolved: ResolvedStageIds | null
+}): readonly TaskStageCardModel[] {
+  const plain = visibleHerdrCards(args.herdrOnlyCards, args.hidden, args.showHidden)
+  if (!args.bots || !args.store) {
+    return plain
+  }
+  const merged = storeBoardCards({
+    cards: args.herdrOnlyCards,
+    store: args.store,
+    bots: args.bots,
+    resolved: args.resolved
+  })
+  if (merged.storeProjects.size === 0) {
+    return plain
+  }
+  const storeCards = merged.cards.filter((c) => c.storeTask)
+  const herdr = merged.cards.filter((c) => !c.storeTask)
+  return [...storeCards, ...visibleHerdrCards(herdr, args.hidden, args.showHidden)]
 }

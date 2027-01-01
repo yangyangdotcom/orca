@@ -3,8 +3,8 @@ import type { TaskStagesBots } from '#shared/task-stages/task-stages-bots'
 import { cardLiveProgress } from '#shared/task-stages/task-stages-live-progress'
 import {
   matchStoreTasks,
+  remainingCardFlag,
   searchStoreHistory,
-  storeTaskHidden,
   storeTaskLaneBot,
   storeTaskShownStage,
   type StoreBoardData,
@@ -46,8 +46,7 @@ function worstFlag(cards: readonly WebBoardCard[]): TaskFlag {
 export function webStoreCards(
   cards: readonly WebBoardCard[],
   store: StoreBoardData | undefined,
-  bots: TaskStagesBots | undefined,
-  options: { now: number; hideFinishedAfterHours: number }
+  bots: TaskStagesBots | undefined
 ): { cards: WebBoardCard[]; storeProjects: Set<string> } {
   if (!bots) {
     return { cards: [...cards], storeProjects: new Set() }
@@ -67,11 +66,6 @@ export function webStoreCards(
       tabs.map((t) => ({ ...t, stateSince: t.since })),
       null
     )
-    const hidden = storeTaskHidden(
-      task,
-      tabs.map((t) => ({ state: t.state, stateSince: t.since ?? null })),
-      { ...options, attention: flag?.kind === 'permission' || flag?.kind === 'stalled' }
-    )
     return {
       key: `store:${task.id}`,
       game: sources[0]?.game ?? task.project,
@@ -81,7 +75,8 @@ export function webStoreCards(
       stage,
       flag,
       attention,
-      hidden: hidden ? 'idle' : null,
+      // Open store tasks are never hidden (imported backlog has no tabs); finished ones are History.
+      hidden: null,
       state: progress.state,
       activity: progress.activity,
       since: progress.since,
@@ -99,7 +94,17 @@ export function webStoreCards(
       }
     }
   })
-  return { cards: [...out, ...match.remaining], storeProjects: match.storeProjects }
+  const remaining = match.remaining.map((c) => {
+    const original = cards.find((x) => x.key === c.key)
+    if (!original || original.tabs.length === c.tabs.length) {
+      return c
+    }
+    const flag = remainingCardFlag(c.flag, c.tabs)
+    const attention =
+      flag?.kind === 'permission' || flag?.kind === 'stalled' || c.stage === 'needs-you'
+    return { ...c, flag, attention }
+  })
+  return { cards: [...out, ...remaining], storeProjects: match.storeProjects }
 }
 
 /** GET /api/history: one store-backed project's History, searched; null for any other project. */

@@ -5,26 +5,18 @@ import {
   UNASSIGNED_SELECTION,
   normalizeBotSelection,
   selectBotBoard,
-  splitTaskKey,
   type BotLane,
   type BotLaneState
 } from '../../../shared/task-stages/task-stages-bot-board'
-import {
-  cardLiveProgress,
-  formatElapsed
-} from '../../../shared/task-stages/task-stages-live-progress'
-import type { TaskStage } from '../../../shared/task-stages/task-stages-types'
 import { BotAvatar } from './BotAvatar'
 import { buildDesktopBotBoard, herdrBoardCards, hiddenBoardKeys } from './bots-board-model'
 import { storeBoardCards } from './store-board-cards'
 import { BorcaTaskHistory } from './BorcaTaskHistory'
-import { boardHideAfterHours } from '#shared/task-stages/task-stages-board-hide'
 import { HerdrTaskCard } from './HerdrTaskCard'
-import { TaskStageFlagBadge } from './TaskStageFlagBadge'
 import type { TaskStageCardModel } from './task-stage-card-model'
 import { useTaskStagesStore } from './task-stages-store'
 import { setBotsSelection } from './use-board-view'
-import { useSecondClock } from './use-second-clock'
+import { BotTaskRow, Since } from './BotTaskRow'
 
 const LANE_STATE_STYLE: Record<BotLaneState, string> = {
   'needs-you': 'bg-amber-500/20 text-amber-700 dark:text-amber-300',
@@ -43,76 +35,6 @@ function useLaneStateLabel(): (state: BotLaneState) => string {
         : state === 'idle'
           ? t('taskStages.bots.idle', 'Idle')
           : t('taskStages.bots.noTask', 'No task')
-}
-
-function useStageLabel(): (stage: TaskStage) => string {
-  const t = useTranslate()
-  return (stage) =>
-    stage === 'plan'
-      ? t('taskStages.bots.stagePlan', 'Plan')
-      : stage === 'build'
-        ? t('taskStages.bots.stageBuild', 'Build')
-        : stage === 'review'
-          ? t('taskStages.bots.stageReview', 'Review')
-          : stage === 'needs-you'
-            ? t('taskStages.bots.stageNeedsYou', 'Needs you')
-            : t('taskStages.bots.stageDone', 'Done')
-}
-
-function Since({ since }: { since: number | null }): React.JSX.Element | null {
-  const now = useSecondClock(since !== null)
-  if (since === null) {
-    return null
-  }
-  return <span className="tabular-nums">{formatElapsed(now - since)}</span>
-}
-
-/** A lane's non-current task: one line; click to open the full Herdr card in place. */
-function BotTaskRow({ card }: { card: TaskStageCardModel }): React.JSX.Element {
-  const t = useTranslate()
-  const stageLabel = useStageLabel()
-  const [open, setOpen] = useState(false)
-  const { key, title } = card.storeTask
-    ? { key: card.storeTask.id, title: card.storeTask.title }
-    : splitTaskKey(card.task)
-  const progress = cardLiveProgress(card.tabs, card.steps)
-  if (open) {
-    return (
-      <div data-task-stages-bot-row-open={card.key}>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="mb-0.5 cursor-pointer rounded px-1 text-3xs text-muted-foreground hover:bg-foreground/8"
-        >
-          {t('taskStages.bots.collapseRow', 'Collapse')}
-        </button>
-        <HerdrTaskCard card={card} defaultExpanded />
-      </div>
-    )
-  }
-  return (
-    <button
-      type="button"
-      data-task-stages-bot-row={card.key}
-      title={t('taskStages.bots.rowHint', '{{key}}: open the full card', { key: card.key })}
-      onClick={() => setOpen(true)}
-      className="mb-1 flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-worktree-sidebar-border px-2 py-1 text-left text-3xs hover:bg-foreground/5"
-    >
-      {key ? (
-        <span className="shrink-0 rounded bg-foreground/8 px-1 font-medium text-foreground/75">
-          {key}
-        </span>
-      ) : null}
-      <span className="min-w-0 flex-1 truncate text-[11px] text-foreground">{title}</span>
-      <span className="shrink-0 text-muted-foreground">{stageLabel(card.stage)}</span>
-      {progress.state ? (
-        <span className="shrink-0 text-muted-foreground">
-          {progress.state} <Since since={progress.since} />
-        </span>
-      ) : null}
-      {card.flag ? <TaskStageFlagBadge flag={card.flag} override={null} floating={false} /> : null}
-    </button>
-  )
 }
 
 function BotLaneColumn({
@@ -245,8 +167,6 @@ export function TaskStageBotsBoard({
   const showHidden = useTaskStagesStore((s) => s.showHiddenCards)
   const remembered = useTaskStagesStore((s) => s.botsSelection)
   const taskStore = useTaskStagesStore((s) => s.snapshot?.taskStore)
-  const generatedAt = useTaskStagesStore((s) => s.snapshot?.generatedAt ?? 0)
-  const hideAfter = useTaskStagesStore((s) => s.snapshot?.board?.hideFinishedAfterHours)
   const [history, setHistory] = useState(defaultHistory)
 
   const merged = useMemo(() => {
@@ -258,26 +178,14 @@ export function TaskStageBotsBoard({
     const store = storeBoardCards({
       cards: herdr,
       store: taskStore,
-      bots,
-      now: generatedAt,
-      hideFinishedAfterHours: boardHideAfterHours(hideAfter)
+      bots
     })
-    const hiddenKeys = new Set([...hiddenBoardKeys(herdr, hiddenCards), ...store.hiddenKeys])
+    const hiddenKeys = hiddenBoardKeys(herdr, hiddenCards)
     return {
       storeProjects: store.storeProjects,
       board: buildDesktopBotBoard({ cards: store.cards, bots, hiddenKeys, showHidden })
     }
-  }, [
-    bots,
-    tasks,
-    herdrOnlyCards,
-    cardsByWorktreeId,
-    hiddenCards,
-    showHidden,
-    taskStore,
-    generatedAt,
-    hideAfter
-  ])
+  }, [bots, tasks, herdrOnlyCards, cardsByWorktreeId, hiddenCards, showHidden, taskStore])
 
   if (!bots || !merged) {
     return null

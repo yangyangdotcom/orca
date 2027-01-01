@@ -1,3 +1,4 @@
+import { botByGameName } from './task-store-bot-aliases'
 import type { LinearExport, LinearExportIssue } from './task-store-linear-export'
 import { findStoreTask, foldEvents, isoTime, type ProjectState } from './task-store-mutations'
 import { formatTaskId, parseTaskId, registryBotForSpace } from './task-store-registry'
@@ -28,11 +29,6 @@ export type LinearImportOptions = {
   localMachine?: string | null
   /** Status comments kept per issue (newest first); default 3. */
   comments?: number
-  /**
-   * A registry with one bot gives it every unmatched issue (default). Off when the registry is a
-   * stand-in that lists only the lead bot (offline dry run without registry.json).
-   */
-  singleBotOwns?: boolean
 }
 
 export type LinearImportAction = 'create' | 'update' | 'unchanged' | 'skip'
@@ -175,7 +171,18 @@ export function assignLinearIssueBot(
       (a) => a.length >= 3 && new RegExp(`^[\\[(]?${escapeRegex(a)}[\\])]?\\s*[:：\\-]`).test(title)
     )
   )
-  return byTitle?.id ?? null
+  if (byTitle) {
+    return byTitle.id
+  }
+  // Game names in the title, then in the Linear project name (this project's bots only). A
+  // title naming two bots at the same spot is ambiguous and falls through to the project name.
+  for (const text of [issue.title, issue.projectName]) {
+    const match = botByGameName(registry, text)
+    if (match && 'bot' in match) {
+      return match.bot
+    }
+  }
+  return null
 }
 
 function escapeRegex(value: string): string {
@@ -331,7 +338,7 @@ export function planLinearImport(
     // A project with a single bot (Ditlo, Whippets) has nobody else to assign: no unassigned flag.
     const bot =
       assignLinearIssueBot(registry, issue, options) ??
-      (registry.bots.length === 1 && options.singleBotOwns !== false ? registry.bots[0]!.id : null)
+      (registry.bots.length === 1 ? registry.bots[0]!.id : null)
     let id = previous?.id ?? claim.get(issue.id)
     if (!id) {
       let n = file.nextNumber

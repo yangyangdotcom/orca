@@ -14,6 +14,9 @@ import {
   type ProjectState
 } from './task-store-mutations'
 import { ADMIN, FIXTURE_NOW, fixtureRegistry, fixtureState } from './task-store.test-fixture'
+import { botByGameName } from './task-store-bot-aliases'
+import { DEFAULT_PROJECT_BOT_IDS } from './task-store-registry'
+import { DEFAULT_BOTS, DURICOR_EMC_TOOL_BOT_ID, DURICOR_WPT_5G_BOT_ID } from '../task-stages-bots'
 import { TaskStoreError } from './task-store-types'
 
 /** A made-up export in the documented format; no real Linear data. */
@@ -79,7 +82,7 @@ const options = {
   localMachine: 'desktop'
 }
 
-function run(state: ProjectState, dryRun: boolean, exp = fixtureExport()) {
+function run(state: ProjectState, dryRun: boolean, exp: unknown = fixtureExport()) {
   return planLinearImport(state, parseLinearExport(exp), options, FIXTURE_NOW, dryRun)
 }
 
@@ -166,6 +169,171 @@ describe('Linear export parsing', () => {
       'xiaoyao',
       null
     ])
+  })
+})
+
+describe('game names in titles and Linear project names', () => {
+  const issue = (title: string, project: string | null = null) =>
+    parseLinearExport({
+      project: 'zhy',
+      workspace: 'w',
+      issues: [{ id: 'x', identifier: 'ZHY-1', title, project: project ? { name: project } : null }]
+    }).issues[0]!
+  const zhy = fixtureRegistry('zhy')
+  const assign = (title: string, project: string | null = null, registry = zhy) =>
+    assignLinearIssueBot(registry, issue(title, project), {})
+
+  it('recognises each game name and alias of the zhy bots', () => {
+    const cases: [string, string][] = [
+      ['贵州番茄 结算修复', 'fanqie'],
+      ['貴州捉鸡: 规则', 'fanqie'],
+      ['番茄 client crash', 'fanqie'],
+      ['逍遥龙岩 stats gap', 'xiaoyao'],
+      ['掌心 apk build', 'zhangxin'],
+      ['麻友圈 brade parity', 'mayou'],
+      ['乐乐 planner', 'lele'],
+      ['金宝来 rules', 'jinbaolai'],
+      ['雀魂 vision model', 'vision'],
+      ['DL  vision: capture', 'vision'],
+      ['Majsoul OCR', 'vision'],
+      ['MS 雀姬 login', 'zhy'],
+      ['PAS: health check', 'zhy'],
+      ['PokerAssistorService deploy', 'zhy']
+    ]
+    for (const [title, bot] of cases) {
+      expect([title, assign(title)]).toEqual([title, bot])
+    }
+  })
+
+  it('matches Latin names as whole words only, and nothing at all when no name is present', () => {
+    expect(assign('Reset PASSWORD flow')).toBeNull()
+    expect(assign('Compass icon')).toBeNull()
+    expect(assign('General clean-up')).toBeNull()
+  })
+
+  it('uses the first game mentioned, and the Linear project name when the title names none', () => {
+    expect(assign('番茄 fix, then port to 逍遥')).toBe('fanqie')
+    expect(assign('Port 逍遥 fix to 番茄')).toBe('xiaoyao')
+    expect(assign('Settlement totals', '掌心')).toBe('zhangxin')
+    expect(assign('乐乐 UI', '掌心')).toBe('lele')
+  })
+
+  it('treats two bots at the same spot as ambiguous (no owner from that text)', () => {
+    const clash = {
+      ...zhy,
+      bots: zhy.bots.map((b) => (b.id === 'lele' ? { ...b, aliases: ['番茄酱'] } : b))
+    }
+    expect(botByGameName(clash, '番茄酱 bug')).toEqual({ ambiguous: ['fanqie', 'lele'] })
+    expect(assign('番茄酱 bug', null, clash)).toBeNull()
+    expect(assign('番茄酱 bug', '麻友圈', clash)).toBe('mayou')
+  })
+
+  it('only assigns registered bots of the same project', () => {
+    const noFanqie = { ...zhy, bots: zhy.bots.filter((b) => b.id !== 'fanqie') }
+    expect(assign('番茄 client', null, noFanqie)).toBeNull()
+    // A Ditlo import never assigns a zhy bot, whatever the title says.
+    const ditlo = fixtureRegistry('ditlo')
+    const dIssue = parseLinearExport({
+      project: 'ditlo',
+      workspace: 'w',
+      issues: [{ id: 'y', identifier: 'DIT-1', title: '番茄 idea' }]
+    }).issues[0]!
+    expect(assignLinearIssueBot(ditlo, dIssue, {})).toBeNull()
+  })
+
+  it('maps WPT and EMC to the Duricor sub-bots when they are registered', () => {
+    const duricor = fixtureRegistry('duricor')
+    const d = (title: string) =>
+      assignLinearIssueBot(
+        duricor,
+        parseLinearExport({
+          project: 'duricor',
+          workspace: 'w',
+          issues: [{ id: 'z', identifier: 'DUR-1', title }]
+        }).issues[0]!,
+        {}
+      )
+    expect(d('WPT sweep script')).toBe(DURICOR_WPT_5G_BOT_ID)
+    expect(d('EMC tool export')).toBe(DURICOR_EMC_TOOL_BOT_ID)
+    expect(d('Docs update')).toBeNull()
+    // WPT names a bot that is not registered: no owner (never invented).
+    const withoutSubBots = { ...duricor, bots: duricor.bots.filter((b) => b.id === 'duricor') }
+    expect(
+      assignLinearIssueBot(
+        withoutSubBots,
+        parseLinearExport({
+          project: 'duricor',
+          workspace: 'w',
+          issues: [{ id: 'z', identifier: 'DUR-1', title: 'WPT sweep' }]
+        }).issues[0]!,
+        {}
+      )
+    ).toBeNull()
+  })
+
+  it('keeps earlier rules first: labels and the title prefix beat game names', () => {
+    const labelled = parseLinearExport({
+      project: 'zhy',
+      workspace: 'w',
+      issues: [
+        { id: 'x', identifier: 'ZHY-1', title: '番茄 follow-up', labels: [{ name: 'lele' }] }
+      ]
+    }).issues[0]!
+    expect(assignLinearIssueBot(zhy, labelled, {})).toBe('lele')
+    expect(assign('mayou: port the 番茄 fix')).toBe('mayou')
+  })
+
+  it('keeps the seeded default bot ids in step with the Bots view defaults', () => {
+    for (const project of ['zhy', 'duricor', 'ditlo', 'whippets']) {
+      expect([project, ...DEFAULT_PROJECT_BOT_IDS[project]!]).toEqual([
+        project,
+        ...DEFAULT_BOTS.filter((b) => b.project === project).map((b) => b.id)
+      ])
+    }
+  })
+})
+
+describe('game names on re-import', () => {
+  it('assigns a previously unassigned untouched import, and never overrides a manual owner', () => {
+    const state = fixtureState('zhy')
+    const v1 = {
+      project: 'zhy',
+      workspace: 'w',
+      issues: [
+        {
+          id: 'a',
+          identifier: 'ZHY-1',
+          title: 'Settlement totals',
+          state: { type: 'backlog', name: 'Backlog' }
+        },
+        {
+          id: 'b',
+          identifier: 'ZHY-2',
+          title: 'Settlement rules',
+          state: { type: 'backlog', name: 'Backlog' }
+        }
+      ]
+    }
+    let file = run(state, false, v1).file
+    expect(findStoreTask(file, 'ZHY-1')).toMatchObject({ ownerBot: 'zhy', unassigned: true })
+    // Ben hands ZHY-2 to lele by hand.
+    file = updateStoreTask(
+      { ...state, file },
+      ADMIN,
+      'ZHY-2',
+      parseUpdateTaskInput({ ownerBot: 'lele' }),
+      FIXTURE_NOW
+    ).file
+    const v2 = {
+      ...v1,
+      issues: v1.issues.map((i) => ({ ...i, title: `掌心 ${i.title}` }))
+    }
+    const { report, file: after } = run({ ...state, file }, false, v2)
+    expect(findStoreTask(after, 'ZHY-1')).toMatchObject({ ownerBot: 'zhangxin', unassigned: false })
+    expect(findStoreTask(after, 'ZHY-2')).toMatchObject({ ownerBot: 'lele', unassigned: false })
+    expect(report.items.map((i) => i.action)).toEqual(['update', 'skip'])
+    // And a third run changes nothing.
+    expect(run({ ...state, file: after }, false, v2).events).toEqual([])
   })
 })
 

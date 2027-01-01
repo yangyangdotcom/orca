@@ -1,18 +1,28 @@
 import { useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { HerdrTaskCardList } from './HerdrTaskCard'
+import { StageLaneCardList } from './StageLaneCardList'
 import type { TaskStageCardModel } from './task-stage-card-model'
 import { useTaskStagesStore } from './task-stages-store'
-import { visibleHerdrCards } from './board-hide-finished-model'
+import { stagesViewCards } from './store-board-cards'
 
 const LANE_SELECTOR = 'section[data-workspace-status]'
 const LANE_SCROLL_SELECTOR = '[data-workspace-board-lane-scroll]'
 const RECHECK_MS = 1_000
 
-/** Cards to mount, after the "hide finished and idle" filter unless the board shows all. */
+/**
+ * Cards to mount, after the "hide finished and idle" filter unless the board shows all. With the
+ * Borca task store on, open store tasks join their stage's lane (docs/borca-task-store.md).
+ */
 function laneCards(): readonly TaskStageCardModel[] {
   const state = useTaskStagesStore.getState()
-  return visibleHerdrCards(state.herdrOnlyCards, state.hiddenCards, state.showHiddenCards)
+  return stagesViewCards({
+    herdrOnlyCards: state.herdrOnlyCards,
+    hidden: state.hiddenCards,
+    showHidden: state.showHiddenCards,
+    store: state.snapshot?.taskStore,
+    bots: state.snapshot?.bots,
+    resolved: state.resolved
+  })
 }
 
 type LaneMount = { container: HTMLElement; root: Root; scroll: HTMLElement }
@@ -74,7 +84,7 @@ export function useHerdrLaneCards(enabled: boolean): void {
           mount = { container, root: createRoot(container), scroll }
           mounts.set(statusId, mount)
         }
-        mount.root.render(<HerdrTaskCardList cards={laneCards} />)
+        mount.root.render(<StageLaneCardList cards={laneCards} />)
       }
       for (const [statusId, mount] of mounts) {
         if (!seen.has(statusId)) {
@@ -89,7 +99,9 @@ export function useHerdrLaneCards(enabled: boolean): void {
       if (
         state.herdrOnlyCards !== previous.herdrOnlyCards ||
         state.hiddenCards !== previous.hiddenCards ||
-        state.showHiddenCards !== previous.showHiddenCards
+        state.showHiddenCards !== previous.showHiddenCards ||
+        state.resolved !== previous.resolved ||
+        state.snapshot?.taskStore !== previous.snapshot?.taskStore
       ) {
         sync()
       }

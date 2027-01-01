@@ -8,7 +8,7 @@ import {
 import { FIXTURE_NOW, fixtureBots } from '#shared/task-stages/task-store/task-store.test-fixture'
 import type { StoreTask } from '#shared/task-stages/task-store/task-store-types'
 import { buildDesktopBotBoard } from './bots-board-model'
-import { storeBoardCards } from './store-board-cards'
+import { stagesViewCards, storeBoardCards } from './store-board-cards'
 import type { TaskStageCardModel } from './task-stage-card-model'
 
 const bots = fixtureBots()
@@ -97,7 +97,7 @@ const link = (machine: string, space: string, terminal: string, tab: string | nu
 })
 
 function run(cards: TaskStageCardModel[], store: StoreBoardData | undefined) {
-  return storeBoardCards({ cards, store, bots, now: FIXTURE_NOW, hideFinishedAfterHours: 24 })
+  return storeBoardCards({ cards, store, bots })
 }
 
 describe('storeBoardCards: fallback', () => {
@@ -120,7 +120,6 @@ describe('storeBoardCards: fallback', () => {
       const out = run(cards, store)
       expect(out.cards).toEqual(cards)
       expect(out.storeProjects.size).toBe(0)
-      expect(out.hiddenKeys.size).toBe(0)
     }
   })
 
@@ -183,6 +182,8 @@ describe('storeBoardCards: store cards', () => {
     const rest = out.cards.find((c) => c.key === 'mayou/brade')!
     expect(rest.tabs.map((t) => t.terminal)).toEqual(['t2'])
     expect(rest.tabNames).toEqual(['mayou-brade-review'])
+    // The permission tab moved to the store card, so the leftover card no longer needs Ben.
+    expect(rest.flag).toBeNull()
   })
 
   it('takes a whole Herdr card named with the task id or an old Linear key', () => {
@@ -241,7 +242,7 @@ describe('storeBoardCards: store cards', () => {
     const board = buildDesktopBotBoard({
       cards: out.cards,
       bots,
-      hiddenKeys: out.hiddenKeys,
+      hiddenKeys: new Set<string>(),
       showHidden: false
     })
     const zhy = selectBotBoard(board, 'zhy').sections[0]!
@@ -255,34 +256,124 @@ describe('storeBoardCards: store cards', () => {
     ])
   })
 
-  it('shows Needs you for an open question and never hides it', () => {
-    const old = iso(FIXTURE_NOW - 48 * HOUR)
+  it('never hides open store tasks: old imported backlog without tabs stays visible', () => {
+    const old = iso(FIXTURE_NOW - 30 * 24 * HOUR)
     const store = {
       projects: [
         project('zhy', [
-          storeTask({ id: 'ZHY-1', updatedAt: old }),
+          storeTask({ id: 'ZHY-1', updatedAt: old, stage: 'plan' }),
           storeTask({
             id: 'ZHY-2',
             updatedAt: old,
             needsYou: { question: 'Merge?', raisedAt: old, by: 'bot:mayou' }
           }),
-          storeTask({ id: 'ZHY-3', updatedAt: old, pinned: true }),
-          storeTask({ id: 'ZHY-4' })
+          storeTask({ id: 'ZHY-3', updatedAt: old, links: [link('desktop', 'mayou', 't1')] })
         ])
       ]
     }
-    const out = run([], store)
-    expect([...out.hiddenKeys]).toEqual(['store:ZHY-1'])
+    // t1 is an idle tab whose last activity is a month old.
+    const idle = herdr({
+      tabs: [
+        {
+          terminal: 't1',
+          tab: 'mayou-brade-client',
+          role: 'build',
+          state: 'idle',
+          stateSince: FIXTURE_NOW - 30 * 24 * HOUR
+        }
+      ]
+    })
+    const out = run([idle], store)
     expect(out.cards.find((c) => c.key === 'store:ZHY-2')!.stage).toBe('needs-you')
     const board = buildDesktopBotBoard({
       cards: out.cards,
       bots,
-      hiddenKeys: out.hiddenKeys,
+      hiddenKeys: new Set(),
       showHidden: false
     })
     const mayou = selectBotBoard(board, 'zhy').sections[0]!.lanes.find((l) => l.id === 'mayou')!
     expect(mayou.state).toBe('needs-you')
     expect(mayou.current.map((c) => c.key)).toEqual(['store:ZHY-2'])
-    expect(mayou.hiddenCount).toBe(1)
+    expect(mayou.others.map((c) => c.key).sort()).toEqual(['store:ZHY-1', 'store:ZHY-3'])
+    expect(mayou.hiddenCount).toBe(0)
+  })
+})
+
+describe('stagesViewCards (desktop Stages view)', () => {
+  const resolved = {
+    plan: 'todo',
+    build: 'in-progress',
+    review: 'in-review',
+    'needs-you': 'needs-you',
+    done: 'completed'
+  }
+  const cards = [
+    herdr({ statusId: 'in-progress' }),
+    herdr({
+      key: 'lele/ui',
+      game: 'lele',
+      task: 'ui',
+      statusId: 'todo',
+      tabNames: ['lele-ui'],
+      tabs: [{ terminal: 't7', tab: 'lele-ui', role: 'build', state: 'idle' }]
+    })
+  ]
+  const hidden = { worktreeIds: [], herdrKeys: ['lele/ui'] }
+  const args = (store: StoreBoardData | undefined) => ({
+    herdrOnlyCards: cards,
+    hidden,
+    showHidden: false,
+    store,
+    bots,
+    resolved
+  })
+
+  it('is exactly the old hide-filtered Herdr list when the store is off, empty or unavailable', () => {
+    for (const store of [
+      undefined,
+      { projects: [] },
+      { projects: [project('zhy', [])] },
+      {
+        projects: [
+          { ...project('zhy', [storeTask({})]), status: 'unavailable' as const, error: 'x' }
+        ]
+      }
+    ]) {
+      expect(stagesViewCards(args(store))).toEqual([cards[0]])
+    }
+    expect(stagesViewCards({ ...args(undefined), showHidden: true })).toEqual(cards)
+    expect(
+      stagesViewCards({ ...args({ projects: [project('zhy', [storeTask({})])] }), bots: null })
+    ).toEqual([cards[0]])
+  })
+
+  it('puts store tasks in their stage column and drops a Herdr card whose tabs they took', () => {
+    const store = {
+      projects: [
+        project('zhy', [
+          storeTask({ id: 'ZHY-241', stage: 'review', links: [link('desktop', 'mayou', 't1')] }),
+          storeTask({ id: 'ZHY-5', stage: 'plan' }),
+          storeTask({
+            id: 'ZHY-6',
+            stage: 'build',
+            needsYou: { question: 'q', raisedAt: iso(FIXTURE_NOW), by: 'b' }
+          })
+        ])
+      ]
+    }
+    const out = stagesViewCards(args(store))
+    expect(out.map((c) => [c.key, c.statusId])).toEqual([
+      ['store:ZHY-241', 'in-review'],
+      ['store:ZHY-5', 'todo'],
+      ['store:ZHY-6', 'needs-you']
+    ])
+    // mayou/brade gave its only tab to ZHY-241, and the hidden lele card stays hidden.
+    expect(out.some((c) => c.key === 'mayou/brade' || c.key === 'lele/ui')).toBe(false)
+    // A board without a Needs-you column: that store card has no column (like Herdr cards).
+    const noNeeds = stagesViewCards({
+      ...args(store),
+      resolved: { ...resolved, 'needs-you': null }
+    })
+    expect(noNeeds.find((c) => c.key === 'store:ZHY-6')!.statusId).toBeNull()
   })
 })

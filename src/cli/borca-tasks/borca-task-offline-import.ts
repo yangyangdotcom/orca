@@ -12,6 +12,7 @@ import {
 } from '#shared/task-stages/task-store/task-store-mutations'
 import {
   DEFAULT_LEAD_BOTS,
+  DEFAULT_PROJECT_BOT_IDS,
   DEFAULT_PROJECT_PREFIXES,
   parseStoreRegistry
 } from '#shared/task-stages/task-store/task-store-registry'
@@ -27,23 +28,25 @@ import { EXIT, TaskCliError } from './borca-task-client'
  * and tasks.json (read-only). Writes nothing anywhere.
  *
  * Why not the Bots view defaults: task-stages-bots.ts loads the bundled bot icons through Vite
- * `?inline` imports, which the plain Node CLI cannot load. Without a registry.json only the lead
- * bot is known, so issues the export does not assign count as unassigned (the report says so).
+ * `?inline` imports, which the plain Node CLI cannot load. Without a registry.json the seeded bot
+ * ids (DEFAULT_PROJECT_BOT_IDS) stand in, with their default game-name aliases but no Herdr
+ * spaces; the report says so.
  */
 
-const LEAD_ONLY_GAP =
-  "offline without the store's registry.json: only the lead bot is known, so bot assignment from labels and tabs was skipped"
+const DEFAULT_ROSTER_GAP =
+  "offline without the store's registry.json: the default bots and game names were used; Herdr tabs and work-item links were not"
 
-function leadOnlyRegistry(project: string): StoreRegistry | null {
+function defaultRegistry(project: string): StoreRegistry | null {
   const prefix = DEFAULT_PROJECT_PREFIXES[project]
   const lead = DEFAULT_LEAD_BOTS[project]
-  if (!prefix || !lead) {
+  const ids = DEFAULT_PROJECT_BOT_IDS[project]
+  if (!prefix || !lead || !ids) {
     return null
   }
   return {
     schemaVersion: TASK_STORE_SCHEMA_VERSION,
     project: { id: project, name: project, prefix, leadBot: lead },
-    bots: [{ id: lead, name: lead, spaces: [] }]
+    bots: ids.map((id) => ({ id, name: id, spaces: [] }))
   }
 }
 
@@ -73,13 +76,12 @@ export function dryRunImportOffline(
   }
   const dir = storeDir ? join(storeDir, 'projects', exp.project) : null
   const stored = dir ? parseStoreRegistry(readJson(join(dir, 'registry.json')), exp.project) : null
-  const registry = stored ?? leadOnlyRegistry(exp.project)
+  const registry = stored ?? defaultRegistry(exp.project)
   if (!registry) {
     throw new TaskCliError(EXIT.usage, `unknown project ${exp.project}`)
   }
   const tasks = dir ? readJson(join(dir, 'tasks.json')) : null
   const file = isProjectTaskFile(tasks, exp.project) ? tasks : emptyProjectFile(exp.project)
-  const options = stored ? {} : { singleBotOwns: false }
-  const report = planLinearImport({ registry, file }, exp, options, Date.now(), true).report
-  return stored ? report : { ...report, gaps: [...report.gaps, LEAD_ONLY_GAP] }
+  const report = planLinearImport({ registry, file }, exp, {}, Date.now(), true).report
+  return stored ? report : { ...report, gaps: [...report.gaps, DEFAULT_ROSTER_GAP] }
 }

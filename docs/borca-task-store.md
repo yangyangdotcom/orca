@@ -248,8 +248,16 @@ With the store on, each project that has at least one task in the store (open or
 - Tabs a store task took leave their Herdr card. Herdr cards with no store task stay in their lane as before.
 - Expanding the card shows the description, last note, PR links and the usual tab list: last output, Jump, reply and permission answers work as on Herdr cards. "+ Linear issue" is not offered on a store card.
 - Needs you: a question on the task, the Needs-you stage, or a permission/stall flag on one of its tabs.
-- Hide finished and idle: a store card is never hidden while pinned, needing Ben or with a working tab; it hides once all its tabs are finished (or it has none) and nothing changed for `board.hideFinishedAfterHours`.
+- Hide finished and idle: **open store tasks are never hidden**, with or without tabs. Most imported Linear backlog has no tab and an old update time and would otherwise vanish at once. A lane shows its current task as a full card and the rest as compact rows. Finished (done or cancelled) tasks are in History. Herdr cards keep their own hide rule.
+- A Herdr card that gives some of its tabs to a store task keeps the rest; its permission or stall flag is dropped when no remaining tab still has that state, so Ben is not asked twice.
 - **Live | History** switch beside the project filter (single project only). History lists done and cancelled tasks of that project, newest first, with id, old Linear key, bot, closed date, outcome, summary and PRs. The search box matches id, old key, title, summary and bot.
+
+**Desktop Stages view** (the project board): open store tasks join the column of their stage (Plan, Build, Review, Needs you; the same stage → column mapping as Herdr cards, `stageIds`). Cards are mounted by the same Borca hook that already places Herdr-only cards in the lanes (`use-herdr-lane-cards.tsx`), so no upstream board code changed.
+
+- A store task with a linked tab or a question for Ben is a full card; one with neither is a compact row (click to open). Tabs a store task took leave their Herdr card, so a task never shows twice.
+- Store cards are not draggable and write no Orca status: the stage comes from the store (bots set it).
+- With the store off, empty or unreadable, the lanes get exactly the Herdr-only cards as before.
+- Limit: Herdr tasks that Orca matched to one of its own worktrees are upstream worktree cards in the Stages view. If a store task links one of their tabs, the worktree card stays too (the Bots view shows the task once).
 
 **Phone Bots view**: the same cards (id, title, stage, bot lane, linked tabs with live state, needs-you question) and a History list per project with the same search, fetched read-only from `GET /api/history?project=<id>&q=<text>`. The phone board stays read-only: it has no write route, and the task API is a separate listener.
 
@@ -298,14 +306,33 @@ Nothing calls Linear. Whoever exports writes one JSON file per project, then Ben
 - **Id:** the Linear key stays the id when it has the project's prefix and is free. Otherwise (another prefix, or the id is already taken) the task gets the next number and the Linear key becomes an alias, listed as "renamed" in the report.
 - **Counter:** one above the highest imported number with the project's prefix, closed issues included, and never lower than before.
 - **Idempotent** by workspace + issue id (`tasks.json` `imports`). A second run updates a task that nobody changed in Borca since the last import, leaves identical ones alone, and skips (reports) tasks changed in Borca.
-- **Owner bot**, first match: the issue's `bot`; `herdr.workItemLinks` (key → Herdr task → space → bot); a current Herdr tab named `<key>-…`; a label equal to a bot id, name, `herdrPrefix` or space name; a title starting `<bot>:`, `[bot]` or `bot -`. Otherwise, in a project with a single bot (Ditlo, Whippets), that bot; else the lead bot, marked **unassigned**.
+- **Owner bot**, first match: the issue's `bot`; `herdr.workItemLinks` (key → Herdr task → space → bot); a current Herdr tab named `<key>-…`; a label equal to a bot id, name, `herdrPrefix` or space name; a title starting `<bot>:`, `[bot]` or `bot -`; a **game name** in the title, then in the Linear project name. Otherwise, in a project with a single bot (Ditlo, Whippets), that bot; else the lead bot, marked **unassigned**.
+- **Game names** (`src/shared/task-stages/task-store/task-store-bot-aliases.ts`, or `aliases` per bot in `registry.json`), matched only against the registered bots of the project being imported. An alias of a bot that is not registered matches nothing; no bot is invented.
+
+  | Project | Names                                                        | Bot                                        |
+  | ------- | ------------------------------------------------------------ | ------------------------------------------ |
+  | zhy     | 番茄, 貴州番茄, 贵州番茄, 贵州捉鸡, 貴州捉鸡                 | fanqie                                     |
+  | zhy     | 逍遥, 逍遥龙岩                                               | xiaoyao                                    |
+  | zhy     | 掌心                                                         | zhangxin                                   |
+  | zhy     | 麻友圈                                                       | mayou                                      |
+  | zhy     | 乐乐                                                         | lele                                       |
+  | zhy     | 金宝来                                                       | jinbaolai                                  |
+  | zhy     | 雀魂, DL Vision, majsoul                                     | vision                                     |
+  | zhy     | MS 雀姬, PAS PokerAssistorService, PokerAssistorService, PAS | zhy (PokerAssistorService belongs to @zhy) |
+  | duricor | WPT                                                          | @Duricor WPT & 5G                          |
+  | duricor | EMC                                                          | @Duricor EMC Tool                          |
+
+  Latin names match as whole words, case-insensitive (`PAS` does not match `PASSWORD`); Chinese names as substrings. Spacing inside a name is ignored.
+  **Several bots in one title: the first one mentioned wins** (`番茄 fix, then port to 逍遥` → fanqie). Two different bots starting at the same position (one name inside another) is ambiguous: no owner from that text, and the Linear project name is tried next.
+
+- Re-import keeps manual work: a task whose owner was set in Borca is never reassigned, and any task changed in Borca since the last import is skipped. An untouched task imported as unassigned gets its owner on the next import if a rule now matches.
 - Kept: title, description, created/closed times, Linear state name, labels, URL, the 3 newest comments as notes (`by: linear:<name>`), GitHub PR attachments as PR links.
 
 ### Run it
 
 ```sh
 # Counts only, Borca not needed, nothing written anywhere:
-orca borca-task import --file /path/zhy.json --dry-run --offline
+orca borca-task import --file /path/zhy.json --dry-run --offline   # without registry.json: the default bots and game names, no Herdr tabs/links
 # Counts against the live store (Borca running, admin token, 127.0.0.1):
 orca borca-task import --file /path/zhy.json --dry-run --as admin
 # The import:
@@ -326,10 +353,10 @@ Cutover order per project (spec 5.2): dry run → review unassigned → pause th
 
 Borca-only:
 
-- `src/shared/task-stages/task-store/`: `task-store-types.ts` (schema, error codes, limits), `task-store-registry.ts` (ids, prefixes, registries), `task-store-input.ts` (request validation), `task-store-mutations.ts` and `task-store-links.ts` (pure changes and scopes), `task-store-linear-export.ts` (export file parsing), `task-store-linear-import.ts` (plan, dry run, apply), `task-store-board.ts` (board data, tab matching, history search).
+- `src/shared/task-stages/task-store/`: `task-store-types.ts` (schema, error codes, limits), `task-store-registry.ts` (ids, prefixes, registries), `task-store-input.ts` (request validation), `task-store-mutations.ts` and `task-store-links.ts` (pure changes and scopes), `task-store-linear-export.ts` (export file parsing), `task-store-bot-aliases.ts` (game names), `task-store-linear-import.ts` (plan, dry run, apply), `task-store-board.ts` (board data, tab matching, history search).
 - `src/main/task-stages/task-store/`: `task-store.ts` (the store), `task-store-files.ts` (atomic writes, event log, backups), `task-store-tokens.ts`, `task-store-api-server.ts`, `task-store-controller.ts` (follows config), `task-store-config.ts`, `task-store-sync.ts`.
 - `src/cli/borca-tasks/`: `borca-task-cli.ts`, `borca-task-client.ts`, `borca-task-format.ts`, `borca-task-offline-import.ts`.
-- Board: `src/renderer/src/task-stages/` (`store-board-cards.ts`, `TaskStageBotsBoard.tsx` with the Live | History switch, `BorcaTaskHistory.tsx`, `BorcaTaskCardInfo.tsx`, store details in `HerdrTaskCard.tsx`, `storeTask`/`laneBot` on `task-stage-card-model.ts`, the `zhyTaskStore*` fixtures) and `src/main/task-stages/web-board/` (`web-board-store.ts`, `web-board-client-history.ts`, `/api/history` in `web-board-server.ts`, store cards in `web-board-model.ts` and `web-board-client.ts`).
+- Board: `src/renderer/src/task-stages/` (`store-board-cards.ts` incl. `stagesViewCards`, `use-herdr-lane-cards.tsx` + `StageLaneCardList.tsx` for the Stages view, `BotTaskRow.tsx`, the `TaskStageLaneCards` fixtures, `TaskStageBotsBoard.tsx` with the Live | History switch, `BorcaTaskHistory.tsx`, `BorcaTaskCardInfo.tsx`, store details in `HerdrTaskCard.tsx`, `storeTask`/`laneBot` on `task-stage-card-model.ts`, the `zhyTaskStore*` fixtures) and `src/main/task-stages/web-board/` (`web-board-store.ts`, `web-board-client-history.ts`, `/api/history` in `web-board-server.ts`, store cards in `web-board-model.ts` and `web-board-client.ts`).
 - Wiring in Borca files: `task-stages-config.ts` (`taskStore`), `task-stages-ipc.ts` (controller and snapshot merge), `task-stages-web-board-startup.ts` (start at launch), `src/shared/task-stages/task-stages-types.ts` (`snapshot.taskStore`), `task-stages-bot-board.ts` (`laneBot`).
 
 Upstream hook-in: `src/cli/index.ts`, a few lines dispatching `orca borca-task` before the general CLI loads.
@@ -337,6 +364,7 @@ Upstream hook-in: `src/cli/index.ts`, a few lines dispatching `orca borca-task` 
 ## Not verified
 
 - Not run on DESKTOP-DR4BFHS, in the packaged app, or with real bots. Tested with unit tests, fixtures and local HTTP on a Linux dev box. The desktop Bots view was checked as a component fixture (`TaskStageBotsBoard:zhyTaskStore`, `:zhyTaskStoreHistory`); the phone page in headless Chrome at 390 px against a fake snapshot on 127.0.0.1 (store card, History, search by old key).
+- The Stages view was checked in a component fixture with stand-in lanes carrying the upstream lane's data attributes (`TaskStageLaneCards:stagesWithTaskStore`, `:stagesEmptyStoreFallback`), not on the real Workspace board.
 - Not clicked through in the real Electron app: the Live | History switch, and Jump / reply / permission answers on a store card (they reuse the Herdr card's code paths unchanged).
 - The Windows `orca.cmd` launcher path was not exercised with `borca-task`.
 - No real Linear export was available while building the importer; it was built against fixtures in the format above.

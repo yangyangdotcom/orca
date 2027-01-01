@@ -1,7 +1,7 @@
 import { normalizeMachineName, type TaskStagesBots } from '../task-stages-bots'
 import { splitTaskKey } from '../task-stages-bot-board'
 import { parseTaskGroupKey } from '../task-stages-roles'
-import type { SessionState } from '../task-stages-types'
+import type { SessionState, TaskFlag } from '../task-stages-types'
 import { DEFAULT_LEAD_BOTS } from './task-store-registry'
 import type {
   ProjectTaskFile,
@@ -332,27 +332,22 @@ export function matchStoreTasks<C extends StoreMatchCard>(
   return { storeProjects, tasks, remaining }
 }
 
-const HOUR_MS = 60 * 60 * 1000
-const FINISHED: ReadonlySet<SessionState> = new Set(['idle', 'done', 'exited'])
-
 /**
- * The "hide finished and idle" rule for a store card: never hidden while pinned, needing Ben or
- * with a working tab; hidden once every linked tab is finished (or there are none) and nothing
- * changed on the task or its tabs for hideFinishedAfterHours.
+ * The flag of a Herdr card after a store task took some of its tabs: a permission flag stays only
+ * if a remaining tab still waits on permission, a stall only if a remaining tab is still working.
+ * Offline stays (it is about the machine).
  */
-export function storeTaskHidden(
-  task: Pick<StoreBoardTask, 'pinned' | 'needsYou' | 'stage' | 'updatedAt'>,
-  tabs: readonly { state: SessionState; stateSince?: number | null }[],
-  options: { now: number; hideFinishedAfterHours: number; attention: boolean }
-): boolean {
-  if (task.pinned || task.needsYou || task.stage === 'needs-you' || options.attention) {
-    return false
+export function remainingCardFlag(
+  flag: TaskFlag,
+  tabs: readonly { state: SessionState }[]
+): TaskFlag {
+  if (flag?.kind === 'permission' && !tabs.some((t) => t.state === 'permission')) {
+    return null
   }
-  if (!(options.hideFinishedAfterHours > 0) || !tabs.every((t) => FINISHED.has(t.state))) {
-    return false
+  if (flag?.kind === 'stalled' && !tabs.some((t) => t.state === 'working')) {
+    return null
   }
-  const latest = Math.max(task.updatedAt, ...tabs.map((t) => t.stateSince ?? 0))
-  return options.now - latest >= options.hideFinishedAfterHours * HOUR_MS
+  return flag
 }
 
 /** Shown stage: Needs you while a question is open, else the stage the bot set. */

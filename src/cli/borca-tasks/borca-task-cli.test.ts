@@ -232,8 +232,8 @@ describe('orca borca-task', () => {
       unassigned: 0,
       byBot: { ditlo: 2 }
     })
-    // No registry.json (a folder Borca never opened): only the lead bot is known, so nothing
-    // counts as assigned.
+    // No registry.json (a folder Borca never opened): the default bots stand in (Ditlo has one),
+    // and the report says Herdr links were not used.
     let bareOut = ''
     const bare = await runBorcaTaskCli(
       [
@@ -250,7 +250,8 @@ describe('orca borca-task', () => {
       { env: {}, stdout: (t) => (bareOut += t), stderr: () => {}, readStdin: () => '' }
     )
     expect(bare).toBe(0)
-    expect(JSON.parse(bareOut)).toMatchObject({ unassigned: 2 })
+    expect(JSON.parse(bareOut)).toMatchObject({ unassigned: 0, byBot: { ditlo: 2 } })
+    expect(JSON.parse(bareOut).gaps.join(' ')).toMatch(/default bots and game names/)
     expect((await cli(['import', '--file', 'ditlo.json', '--as', 'ditlo'])).code).toBe(5)
     const dry = await cli(['import', '--file', 'ditlo.json', '--dry-run', '--as', 'admin'])
     expect(dry.out).toMatch(/^DRY RUN \(nothing written\): project ditlo/)
