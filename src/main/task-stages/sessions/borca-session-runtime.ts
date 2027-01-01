@@ -36,6 +36,7 @@ import {
 import { BorcaSendGuard } from './borca-send-guard'
 import { planSessionStart, type SessionStartPlan } from './borca-session-start'
 import type { SessionRuntimeDeps, SessionView, StartSessionInput } from './borca-session-types'
+import { blockedField, sessionView, type BlockedField } from './borca-session-view'
 
 export type {
   PingRequest,
@@ -278,37 +279,7 @@ export class BorcaSessionRuntime {
   }
 
   private view(project: string, found: FoundSession): SessionView {
-    const { task, session } = found
-    const live =
-      this.live(session.id) ??
-      (session.status === 'closed' || session.status === 'failed'
-        ? { state: 'exited' as const, activity: null, stateSince: null, lastMessage: null }
-        : {
-            state: session.status === 'starting' ? ('starting' as const) : ('unknown' as const),
-            activity: null,
-            stateSince: null,
-            lastMessage: null
-          })
-    return {
-      id: session.id,
-      task: task.id,
-      project,
-      backend: 'borca',
-      bot: session.bot,
-      title: session.title,
-      role: session.role,
-      machine: session.machine,
-      cwd: session.cwd,
-      model: session.model,
-      account: session.account,
-      status: session.status,
-      terminal: session.terminal,
-      claudeSessionId: session.claudeSessionId,
-      startedAt: session.startedAt,
-      closedAt: session.closedAt,
-      closeReason: session.closeReason,
-      live
-    }
+    return sessionView(project, found, this.live(found.session.id))
   }
 
   list(
@@ -349,7 +320,13 @@ export class BorcaSessionRuntime {
     identity: StoreIdentity,
     sessionId: string,
     lines: number
-  ): Promise<{ session: string; lines: number; output: string; state: BorcaSessionLiveState }> {
+  ): Promise<{
+    session: string
+    lines: number
+    output: string
+    state: BorcaSessionLiveState
+    blocked?: BlockedField
+  }> {
     const { found, track } = this.liveTrack(identity, sessionId)
     if (!track || !found.session.terminal) {
       throw new TaskStoreError(
@@ -367,7 +344,8 @@ export class BorcaSessionRuntime {
       session: found.session.id,
       lines: n,
       output: screen.text.split('\n').slice(-n).join('\n'),
-      state: track.live.state
+      state: track.live.state,
+      ...blockedField(track.live.state)
     }
   }
 
@@ -464,6 +442,7 @@ export class BorcaSessionRuntime {
     reached: boolean
     state: BorcaSessionLiveState
     pendingSend: boolean
+    blocked?: BlockedField
   }> {
     const { found, track } = this.liveTrack(identity, sessionId)
     if (!track) {
@@ -480,7 +459,13 @@ export class BorcaSessionRuntime {
       const state = this.tracker.find(track.sessionId) ? track.live.state : 'exited'
       const pendingSend = track.pendingSendSince !== null
       if (waitSatisfied(state) && !pendingSend) {
-        return { session: track.sessionId, reached: true, state, pendingSend }
+        return {
+          session: track.sessionId,
+          reached: true,
+          state,
+          pendingSend,
+          ...blockedField(state)
+        }
       }
       const left = deadline - this.now()
       if (left <= 0 || this.tracker.disposed) {

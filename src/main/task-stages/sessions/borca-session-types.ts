@@ -50,6 +50,8 @@ export type SessionView = {
   closedAt: string | null
   closeReason: string | null
   live: StoreSessionLive
+  /** Set while the session waits on something only Ben answers (the folder-trust prompt). */
+  blocked?: { reason: 'trust'; message: string }
 }
 
 export type PingRequest = {

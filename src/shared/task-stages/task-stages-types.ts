@@ -177,7 +177,7 @@ export type HerdrTabSummary = {
   stateSince?: number
   turns?: number
   /** Borca-managed session row (docs/borca-terminals-pilot.md); absent = a Herdr tab. */
-  borca?: { session: string; state: string }
+  borca?: { session: string; state: string; machine?: string }
 }
 
 export type HerdrTabReadResult = { ok: boolean; output: string; error?: string }

@@ -296,6 +296,14 @@ export function HerdrTaskCard({
                       {t('taskStages.sessions.badge', 'Borca')}
                     </span>
                   ) : null}
+                  {tab.borca?.machine ? (
+                    <span
+                      data-task-stages-session-machine={tab.borca.machine}
+                      className="shrink-0 text-muted-foreground"
+                    >
+                      {tab.borca.machine}
+                    </span>
+                  ) : null}
                   <span
                     data-task-stages-tab-state={tab.borca?.state ?? tab.state}
                     className={`ml-auto shrink-0 rounded px-1 ${STATE_PILL[tab.state]}`}
@@ -317,7 +325,17 @@ export function HerdrTaskCard({
                 >
                   {t('taskStages.herdrCard.jump', 'Jump')}
                 </button>
-                {tab.state === 'permission' && tab.borca ? (
+                {tab.borca?.state === 'trust' ? (
+                  <span
+                    data-task-stages-trust-prompt=""
+                    className="text-3xs text-status-warning-text"
+                  >
+                    {t(
+                      'taskStages.sessions.trustPrompt',
+                      'Claude asks whether to trust this folder: answer it in the terminal (Jump). Bots never answer it.'
+                    )}
+                  </span>
+                ) : tab.state === 'permission' && tab.borca ? (
                   <span className="text-3xs text-status-warning-text">
                     {t('taskStages.sessions.answerInTerminal', 'Answer it in the terminal (Jump)')}
                   </span>

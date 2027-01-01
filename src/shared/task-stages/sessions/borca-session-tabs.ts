@@ -21,6 +21,7 @@ export function sessionStateOfBorca(state: BorcaSessionLiveState): SessionState 
       return 'working'
     case 'idle':
       return 'idle'
+    case 'trust':
     case 'permission':
     case 'question':
     case 'usage-limit':
@@ -31,6 +32,7 @@ export function sessionStateOfBorca(state: BorcaSessionLiveState): SessionState 
     case 'exited':
       return 'exited'
     case 'unknown':
+    case 'offline':
       return 'unknown'
   }
 }
@@ -53,6 +55,6 @@ export function borcaSessionTabs(task: Pick<StoreBoardTask, 'sessions'>): HerdrT
     ...(s.live.lastMessage ? { lastMessage: s.live.lastMessage.slice(0, 500) } : {}),
     ...(s.live.activity ? { activity: s.live.activity.slice(0, 200) } : {}),
     ...(s.live.stateSince !== null ? { stateSince: s.live.stateSince } : {}),
-    borca: { session: s.id, state: s.live.state }
+    borca: { session: s.id, state: s.live.state, ...(s.machine ? { machine: s.machine } : {}) }
   }))
 }

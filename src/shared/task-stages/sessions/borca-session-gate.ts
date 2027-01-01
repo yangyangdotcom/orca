@@ -17,9 +17,14 @@ export type BorcaSessionLiveState =
   | 'shell'
   | 'exited'
   | 'unknown'
+  /** Claude asks whether to trust the folder (before it starts); only Ben answers it. */
+  | 'trust'
+  /** The session runs on another machine that has not reported for a while (board only). */
+  | 'offline'
 
 export type BorcaRefusalReason =
   | 'working'
+  | 'trust'
   | 'permission'
   | 'question'
   | 'usage-limit'
@@ -84,6 +89,17 @@ const PERMISSION_SCREEN: readonly RegExp[] = [
   /Allow .*(once|always)/i,
   /automatically block this request in/i
 ]
+/**
+ * Claude's folder-trust dialog, shown before Claude starts in a folder its account has not
+ * trusted yet. Current text (DESKTOP-DR4BFHS smoke, Claude Code 2.1.358): "Trust this folder?" …
+ * "❯ No, exit" / "Yes, I trust this folder"; older builds: "Do you trust the files in this folder?"
+ * … "Yes, proceed". Matched on the title or the "yes" option, so a half-drawn dialog counts.
+ */
+const TRUST_SCREEN: readonly RegExp[] = [
+  /^\s*Trust this folder\?\s*$/im,
+  /Yes, I trust this folder/i,
+  /Do you trust the files in this folder\?/i
+]
 const QUESTION_SCREEN = /Enter to select.*(navigate|Esc to cancel)|↑\/↓ to navigate/i
 const USAGE_LIMIT_SCREEN =
   /(usage limit|limit reached|5-hour limit|weekly limit|rate-limit-options|out of extra usage|resets? (at|in) \d)/i
@@ -103,6 +119,7 @@ function tail(screen: string, lines: number): string[] {
 }
 
 export type ScreenSignals = {
+  trust: boolean
   permission: boolean
   question: boolean
   usageLimit: boolean
@@ -118,6 +135,8 @@ export function screenSignals(screen: string): ScreenSignals {
   const bottom = last.slice(-8).join('\n')
   const lastLine = last.at(-1) ?? ''
   return {
+    // The trust dialog is taller than the others (about 7 rows with its rule line).
+    trust: TRUST_SCREEN.some((re) => re.test(last.slice(-12).join('\n'))),
     permission: PERMISSION_SCREEN.some((re) => re.test(bottom)),
     question: QUESTION_SCREEN.test(bottom),
     usageLimit: USAGE_LIMIT_SCREEN.test(bottom),
@@ -130,6 +149,8 @@ export function screenSignals(screen: string): ScreenSignals {
 
 const MESSAGES: Record<BorcaRefusalReason, string> = {
   working: 'Claude is working on a turn',
+  trust:
+    'Claude is asking whether to trust this folder; Ben answers it in the terminal (bots must not)',
   permission: 'Claude is waiting on a permission prompt (Ben answers it)',
   question: 'Claude is asking a question (a menu is open)',
   'usage-limit': 'Claude hit a usage limit',
@@ -160,6 +181,10 @@ export function liveStateOf(
   const s = screenSignals(facts.screen)
   if (facts.agentExited || (s.shell && facts.row?.state !== 'working')) {
     return 'shell'
+  }
+  // Before "starting": the dialog comes up before Claude does, and no hook runs until it is answered.
+  if (s.trust && facts.row?.state !== 'working') {
+    return 'trust'
   }
   if (facts.starting && !facts.row) {
     return 'starting'
@@ -203,6 +228,8 @@ export function decideSend(facts: GateFacts): GateDecision {
       return refuse('shell', state)
     case 'starting':
       return refuse('starting', state)
+    case 'trust':
+      return refuse('trust', state)
     case 'usage-limit':
       return refuse('usage-limit', state)
     case 'account':
@@ -217,6 +244,7 @@ export function decideSend(facts: GateFacts): GateDecision {
       return refuse('error', state)
     case 'unknown':
     case 'exited':
+    case 'offline':
       return refuse('unknown', state)
     case 'idle':
       break
@@ -249,6 +277,13 @@ export function decideClose(facts: GateFacts): GateDecision | { ok: true; state:
     return { ok: true, state: 'exited' }
   }
   return decideSend({ ...facts, lastUserInputAt: null, unsentText: false })
+}
+
+/** Why a session is blocked on Ben, for `session get/read/wait` and the board; null = not blocked. */
+export function blockedReasonOf(
+  state: BorcaSessionLiveState
+): { reason: 'trust'; message: string } | null {
+  return state === 'trust' ? { reason: 'trust', message: MESSAGES.trust } : null
 }
 
 /** `session wait --until idle-or-blocked`: true once the session is no longer working/starting. */

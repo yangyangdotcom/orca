@@ -71,8 +71,14 @@ export function formatSession(value: unknown): string {
   return `${s(v.id)} [${s(live.state)}] ${s(v.status)} ${s(v.title)} (${s(v.role)}) ${s(v.machine)} · Borca${activity}`
 }
 
+/** "blocked: trust — …" under text output while Claude waits on the folder-trust prompt. */
+function blockedLine(value: unknown): string {
+  const blocked = obj(obj(value).blocked)
+  return blocked.reason ? `\nblocked: ${s(blocked.reason)} — ${s(blocked.message)}` : ''
+}
+
 function show(ctx: SessionCtx, value: unknown, text: () => string): string {
-  return ctx.json ? JSON.stringify(value, null, 2) : text()
+  return ctx.json ? JSON.stringify(value, null, 2) : text() + blockedLine(value)
 }
 
 const HANDLERS: Record<string, (ctx: SessionCtx) => Promise<string>> = {

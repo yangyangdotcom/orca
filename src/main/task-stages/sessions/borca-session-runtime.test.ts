@@ -529,6 +529,45 @@ describe('session wait, read and close', () => {
     expect(done).toEqual({ session: id, reached: true, state: 'permission', pendingSend: false })
   })
 
+  it('reports the folder-trust prompt as blocked on Ben in get, read and wait, and refuses send', async () => {
+    const { session } = await runtime.start(mayou, 'ZHY-1', start())
+    const id = session.id
+    // No hook row: Claude runs no hook before the folder is trusted.
+    port.screens.set(
+      'pane_1',
+      [
+        ' Trust this folder?',
+        ' C:\\Users\\User\\Documents\\DL\\borca-pilot-smoke',
+        ' Files here can run code without asking. Learn more',
+        ' ❯ No, exit',
+        '   Yes, I trust this folder',
+        ' enter to confirm · esc to cancel'
+      ].join('\n')
+    )
+    const got = await runtime.get(mayou, id)
+    expect(got.live.state).toBe('trust')
+    expect(got.blocked).toMatchObject({ reason: 'trust' })
+    expect(got.blocked?.message).toMatch(/Ben answers it/)
+    expect(await runtime.read(mayou, id, 10)).toMatchObject({
+      state: 'trust',
+      blocked: { reason: 'trust' }
+    })
+    expect(await runtime.wait(mayou, id, 0)).toMatchObject({
+      reached: true,
+      state: 'trust',
+      blocked: { reason: 'trust' }
+    })
+    expect(await failure(runtime.send(mayou, id, 'yes'))).toMatchObject({
+      code: 'refused',
+      reason: 'trust'
+    })
+    expect(port.pastes).toHaveLength(0)
+    expect(await failure(runtime.close(mayou, id))).toMatchObject({ reason: 'trust' })
+    expect(pings.map((p) => [p.reason, p.notification])).toEqual([
+      ['needs-input', expect.stringMatching(/trust this folder; tell Ben/)]
+    ])
+  })
+
   it('reads the last lines of the screen', async () => {
     const id = await running()
     port.screens.set('pane_1', 'a\nb\nc\nd')
