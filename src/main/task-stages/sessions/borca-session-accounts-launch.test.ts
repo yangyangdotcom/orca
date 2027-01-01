@@ -236,20 +236,20 @@ describe('MacBook (posix): Duricor on its own folder, Ditlo and Whippets on the 
     expect(spawn!.env).toMatchObject({ BORCA_PROJECT: bot, BORCA_BOT: bot })
   })
 
-  it("refuses a launch Orca's own selected-account env would reach", async () => {
+  it("refuses a default-login launch Orca's own account env would reach; a folder account still wins", async () => {
     setPlatform('darwin')
-    // Orca would merge this into the launch; a default-login session sets no CLAUDE_CONFIG_DIR.
+    // Orca merges this into every Claude launch; a default-login session sets no CLAUDE_CONFIG_DIR.
     vi.spyOn(RuntimeAccountController.prototype, 'hostLaunchEnvFor').mockReturnValue({
       CLAUDE_CONFIG_DIR: '/Users/bnai/.orca-selected-claude'
     })
     const m = machine(macbookConfig(), machineFs('macbook'), fakeProbe('/Users/bnai', logins))
     expect(
       await refusedReason(m.startFor('ditlo', 'ditlo', '/Users/bnai/Documents/ditlo-web'))
-    ).toMatch(/account-refused:an Orca-managed Claude account is selected/)
-    expect(
-      await refusedReason(m.startFor('duricor', 'duricor', '/Users/bnai/Documents/duricor-wpt'))
-    ).toMatch(/account-refused:an Orca-managed Claude account is selected/)
+    ).toMatch(/account-refused:Orca's own Claude account settings would set CLAUDE_CONFIG_DIR/)
     expect(m.spawned()).toHaveLength(0)
+    // As in borca.12: Borca's accountEnv overrides Orca's env for a folder account.
+    await m.startFor('duricor', 'duricor', '/Users/bnai/Documents/duricor-wpt')
+    expect(m.spawned()[0]!.env?.CLAUDE_CONFIG_DIR).toBe(MACBOOK_DURICOR_ACCOUNT)
   })
 
   it('refuses when cswap switched the default login to another account', async () => {

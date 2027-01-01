@@ -65,6 +65,10 @@ export class FakePort implements BorcaTerminalPort {
   orcaClaudeAccountSelected(): boolean {
     return this.orcaAccount
   }
+  orcaHostConfigDir: string | null = null
+  orcaHostClaudeConfigDir(): string | null {
+    return this.orcaHostConfigDir
+  }
   async create(input: PortCreateInput) {
     if (this.failCreate === 'not-started') {
       throw new PortNotStartedError('the Orca terminal runtime is not running in this process')

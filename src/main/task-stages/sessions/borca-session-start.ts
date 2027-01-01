@@ -157,6 +157,11 @@ export async function planSessionStart(
       'an Orca-managed Claude account is selected in Orca settings and would own this launch; refusing to start'
     )
   }
+  if (account.configDir === null && port.orcaHostClaudeConfigDir()) {
+    accountRefused(
+      "Orca's own Claude account settings would set CLAUDE_CONFIG_DIR for this default-login launch; refusing to start"
+    )
+  }
   // Borca's own per-project routing runs at spawn too: it must point at the same folder.
   const routed = resolveClaudeAccount(
     { worktreePath: realCwd, space: spacesForPaths([realCwd], config.routing) },

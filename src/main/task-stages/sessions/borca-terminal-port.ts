@@ -62,6 +62,8 @@ export type BorcaTerminalPort = {
   unavailableReason(): string | null
   /** An Orca-managed Claude account is selected in Orca's settings (it would own the account). */
   orcaClaudeAccountSelected(): boolean
+  /** CLAUDE_CONFIG_DIR that Orca's host account env would merge into a Claude launch, if any. */
+  orcaHostClaudeConfigDir(): string | null
   /** Throws PortNotStartedError when nothing was created; any other error: outcome unknown. */
   create(input: PortCreateInput): Promise<PortCreated>
   /** The live PTY of a handle; null once the terminal is gone. */
