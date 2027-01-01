@@ -86,6 +86,7 @@ Seeded from the Bots view registry (`docs/borca-bots-view.md`: defaults plus `ta
 | `prs`                                | `[{ url, addedAt, by }]`, http(s) URLs, at most 50.                                                                          |
 | `aliases`                            | Other keys that find this task (an old Linear key that is not the id).                                                       |
 | `links`                              | Herdr tabs: `{ backend: "herdr", machine, space, terminal, tab, role, linkedAt, by }`.                                       |
+| `sessions`                           | Borca-managed Claude sessions (Phase 3, docs/borca-terminals-pilot.md); absent = none.                                       |
 | `createdAt`, `updatedAt`, `closedAt` | ISO times.                                                                                                                   |
 | `closingSummary`                     | Set by close/cancel.                                                                                                         |
 | `revision`                           | Starts at 1, +1 on every change. `ifRevision` refuses a stale write.                                                         |
@@ -99,7 +100,7 @@ Counter: `tasks.json` `nextNumber` only grows. Closing, cancelling or an import 
 {"seq":7,"at":"2027-01-02T03:04:05.000Z","actor":"bot:mayou","project":"zhy","task":"ZHY-241","type":"updated","revision":3,"detail":{"stage":"review","note":"ready for review"},"after":{…the whole task…},"nextNumber":242}
 ```
 
-Types: `created`, `updated`, `closed`, `cancelled`, `reopened`, `linked`, `unlinked`, `imported`, `import-updated`. `after` is the whole task after the change, which is what replay uses. Actors: `bot:<id>`, `admin` (Ben), `import:linear`.
+Types: `created`, `updated`, `closed`, `cancelled`, `reopened`, `linked`, `unlinked`, `imported`, `import-updated`, and for Borca-managed sessions `session-started`, `session-updated`, `session-closed` (actor `borca` for Borca's own changes). `after` is the whole task after the change, which is what replay uses. Actors: `bot:<id>`, `admin` (Ben), `import:linear`.
 
 ## Tokens and scopes
 
@@ -176,10 +177,15 @@ Text output is one line per task, for example `ZHY-241 [open/review] @mayou r4 A
 | 4         | Conflict: `revision-conflict` (read again and retry), `invalid-state` (e.g. already closed), `key-conflict` |
 | 5         | Auth: missing/unknown token, `--as` does not match the token, a refused `--project` or space                |
 | 6         | Borca unavailable: the API is not reachable, or the project's store cannot be read                          |
+| 7         | `session` commands: refused, Claude is not idle; nothing typed (docs/borca-terminals-pilot.md)              |
+| 8         | `session` commands: this bot's new sessions use Herdr                                                       |
+| 9         | `session wait`: timed out                                                                                   |
 
 **When exit 6 happens** the command recorded nothing and does not retry. Keep working in Herdr directly (`hc ls`, `hc read`, `herdr-app do tab.new`), name new tabs without inventing a numbered id (for example `mayou-brade-client`), and register/link them once Borca is back (`docs/borca-fallback.md`).
 
 Closing or cancelling a task never closes its terminals. Linking only records a tab; Borca does not start, type into or close anything in Herdr.
+
+Phase 3 adds `orca borca-task session …` for Claude sessions that Borca itself starts (docs/borca-terminals-pilot.md). The Ben-side buttons **+ New task**, **Mark done** and **Assign to bot** act through this store as admin.
 
 ## For bots: the HTTP API
 
@@ -257,7 +263,7 @@ With the store on, each project that has at least one task in the store (open or
 - A store task with a linked tab or a question for Ben is a full card; one with neither is a compact row (click to open). Tabs a store task took leave their Herdr card, so a task never shows twice.
 - Store cards are not draggable and write no Orca status: the stage comes from the store (bots set it).
 - With the store off, empty or unreadable, the lanes get exactly the Herdr-only cards as before.
-- Limit: Herdr tasks that Orca matched to one of its own worktrees are upstream worktree cards in the Stages view. If a store task links one of their tabs, the worktree card stays too (the Bots view shows the task once).
+- Herdr tasks that Orca matched to one of its own worktrees are upstream worktree cards in the Stages view. Since Phase 3, when a store task links **all** Herdr tabs of such a card, the worktree card is removed from the Stages view and its tabs show on the store card (docs/borca-terminals-pilot.md, "Desktop buttons"). A worktree card that still holds another tab stays.
 
 **Phone Bots view**: the same cards (id, title, stage, bot lane, linked tabs with live state, needs-you question) and a History list per project with the same search, fetched read-only from `GET /api/history?project=<id>&q=<text>`. The phone board stays read-only: it has no write route, and the task API is a separate listener.
 
