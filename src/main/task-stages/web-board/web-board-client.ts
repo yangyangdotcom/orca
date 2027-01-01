@@ -1,4 +1,5 @@
 import { BOT_MARK_PATH, BOT_MARK_VIEWBOX } from '../../../shared/task-stages/task-stages-bot-avatar'
+import { WEB_BOARD_CLIENT_HISTORY } from './web-board-client-history'
 
 /**
  * The phone board's script, served as /app.js. Plain ES5-ish JavaScript so old mobile browsers
@@ -105,12 +106,15 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
     head.setAttribute('data-card', card.key);
     head.setAttribute('aria-expanded', state.open[card.key] ? 'true' : 'false');
     var row = el('div', 'row');
-    if (card.game) { row.appendChild(el('span', 'chip', card.game)); }
+    var store = card.store || null;
+    if (store || card.game) { row.appendChild(el('span', 'chip', store ? store.id : card.game)); }
     row.appendChild(el('span', 'title', card.task));
-    row.appendChild(el('span', 'chip', card.machine || localMachine()));
+    row.appendChild(el('span', 'chip', store ? 'Borca' : (card.machine || localMachine())));
     var flag = flagText(card.flag);
     if (flag) { row.appendChild(el('span', 'flag' + (card.flag.kind === 'offline' ? ' offline' : ''), flag)); }
     head.appendChild(row);
+    if (store && store.needsYou) { head.appendChild(el('div', 'needs', 'Needs you: ' + store.needsYou)); }
+    if (store && store.unassigned) { head.appendChild(el('div', 'meta', 'Unassigned: imported without a bot')); }
     if (card.activity && (!compact || state.open[card.key])) { head.appendChild(el('div', 'activity', card.activity)); }
     var meta = el('div', 'meta');
     var parts = [];
@@ -142,6 +146,7 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
         tabs.appendChild(b);
       }
       detail.appendChild(tabs);
+      if (store && card.tabs.length === 0) { detail.appendChild(el('div', 'meta', 'No Herdr tab linked yet.')); }
       if (selected) { renderOutput(detail, selected); }
       wrap.appendChild(detail);
     }
@@ -181,6 +186,10 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
     projectsNav.appendChild(segButton('All', 'data-project', 'all', current === 'all'));
     if (bots.unassigned.total > 0 || current === 'unassigned') {
       projectsNav.appendChild(segButton('Unassigned ' + bots.unassigned.total, 'data-project', 'unassigned', current === 'unassigned'));
+    }
+    if (historyAvailable(current)) {
+      projectsNav.appendChild(segButton('Live', 'data-history', '0', !history.on));
+      projectsNav.appendChild(segButton('History', 'data-history', '1', history.on));
     }
   }
 
@@ -300,13 +309,18 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
     return hidden;
   }
 
+  /*HISTORY*/
   function render() {
     var view = state.view;
     var scrollY = window.scrollY;
+    // Typing in the History search: keep the input (and its focus); only the controls update.
+    if (view && view.enabled && historyShown() && document.activeElement === history.input) { renderControls(); return; }
     board.textContent = '';
     renderControls();
     if (!view) { board.appendChild(el('p', 'empty', 'Loading…')); return; }
     if (!view.enabled) { board.appendChild(el('p', 'empty', 'Task stages are turned off on the desktop.')); return; }
+    if (view.bots && historyShown()) { toggle.hidden = true; renderHistory(); return; }
+    toggle.hidden = false;
     if (state.mode === 'bots' && view.bots) {
       var hiddenBots = renderBots(view);
       toggle.textContent = state.showHidden ? 'Hide finished' : (hiddenBots > 0 ? 'Show ' + hiddenBots + ' hidden' : 'Show hidden');
@@ -403,11 +417,13 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
 
   controls.addEventListener('click', function (event) {
     var target = event.target;
-    while (target && target !== controls && !target.hasAttribute('data-view') && !target.hasAttribute('data-project')) {
+    while (target && target !== controls && !target.hasAttribute('data-view') && !target.hasAttribute('data-project') && !target.hasAttribute('data-history')) {
       target = target.parentNode;
     }
     if (!target || target === controls) { return; }
-    if (target.hasAttribute('data-view')) {
+    if (target.hasAttribute('data-history')) {
+      history.on = target.getAttribute('data-history') === '1';
+    } else if (target.hasAttribute('data-view')) {
       state.mode = target.getAttribute('data-view') === 'stages' ? 'stages' : 'bots';
       try { localStorage.setItem(VIEW_STORE, state.mode); } catch (e) {}
     } else {
@@ -459,4 +475,4 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
   connect();
 })`
 
-export const WEB_BOARD_CLIENT_JS = `${CLIENT_IIFE}(${BOT_MARK_JSON});\n`
+export const WEB_BOARD_CLIENT_JS = `${CLIENT_IIFE.replace('/*HISTORY*/', () => WEB_BOARD_CLIENT_HISTORY)}(${BOT_MARK_JSON});\n`

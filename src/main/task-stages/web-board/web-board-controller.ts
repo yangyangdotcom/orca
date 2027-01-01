@@ -7,6 +7,7 @@ import { resolveWebBoardBind, type InterfaceMap } from './web-board-bind'
 import type { TaskStagesWebBoardConfig } from './web-board-config'
 import { WebBoardModel } from './web-board-model'
 import { WebBoardServer } from './web-board-server'
+import { webStoreHistory } from './web-board-store'
 import { loadOrCreateWebBoardToken } from './web-board-token'
 
 /** After a failed listen on the same address, wait this long before trying again. */
@@ -105,6 +106,7 @@ export class WebBoardController {
         token,
         view: () => this.model.build(this.snapshot, this.now()),
         readTab: (terminal) => this.deps.readTab(terminal),
+        history: (project, query) => webStoreHistory(this.snapshot?.taskStore, project, query),
         botAvatar: (botId) => {
           const bot = this.snapshot?.bots?.bots.find((b) => b.id === botId)
           return bot ? botAvatarImage(bot) : null

@@ -10,6 +10,7 @@ import { TaskStageFlagBadge } from './TaskStageFlagBadge'
 import { TaskStageStepStrip } from './TaskStageStepStrip'
 import { HerdrCardLiveLine } from './HerdrCardLiveLine'
 import { documentVisibility, startOutputAutoRefresh } from './herdr-output-auto-refresh'
+import { BorcaTaskDetails, BorcaTaskSummary } from './BorcaTaskCardInfo'
 
 const STATE_PILL: Record<SessionState, string> = {
   working: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
@@ -55,6 +56,8 @@ export function HerdrTaskCard({
   const requestRef = useRef(0)
   const inFlightRef = useRef(0)
   const tabs = card.tabs
+  // Borca task store card (docs/borca-task-store.md): the store task's id and title, its tabs.
+  const store = card.storeTask ?? null
   const showStrip = card.steps !== null && (card.stage === 'build' || card.stage === 'review')
 
   /** quiet: a background refresh keeps the shown text (no "Loading…") and skips while busy. */
@@ -157,6 +160,7 @@ export function HerdrTaskCard({
   return (
     <div
       data-task-stages-herdr-card={card.key}
+      {...(store ? { 'data-task-store-card': store.id } : {})}
       data-expanded={expanded ? 'true' : 'false'}
       className="mb-2 rounded-lg border border-dashed border-worktree-sidebar-border bg-background/60"
       title={t('taskStages.herdrCard.hint', 'Herdr task {{key}}: {{reason}}', {
@@ -173,12 +177,17 @@ export function HerdrTaskCard({
       >
         <span className="flex min-w-0 items-center gap-1.5 px-2.5 pt-1.5">
           <span className="shrink-0 rounded bg-foreground/8 px-1 text-3xs font-medium text-foreground/75">
-            {card.game}
+            {store ? store.id : card.game}
           </span>
           <span className="min-w-0 truncate text-[12px] font-medium text-foreground">
             {card.task}
           </span>
-          {card.machine !== undefined ? (
+          {store ? (
+            <span className="shrink-0 rounded border border-worktree-sidebar-border px-1 text-3xs text-muted-foreground">
+              {t('taskStages.store.badge', 'Borca')}
+            </span>
+          ) : null}
+          {card.machine !== undefined && !store ? (
             <span
               data-task-stages-machine={card.machine ?? ''}
               className="shrink-0 rounded border border-worktree-sidebar-border px-1 text-3xs text-muted-foreground"
@@ -192,12 +201,15 @@ export function HerdrTaskCard({
         </span>
         <span className="flex min-w-0 items-center gap-1 px-2.5 pb-1.5 pt-0.5 text-3xs text-muted-foreground">
           <span className="min-w-0 flex-1 truncate">
-            {t('taskStages.herdrCard.tabs', 'Herdr · {{tabs}}', {
-              tabs: card.tabNames.join(', ')
-            })}
+            {store && tabs.length === 0
+              ? t('taskStages.store.noTabs', 'No Herdr tab linked yet')
+              : t('taskStages.herdrCard.tabs', 'Herdr · {{tabs}}', {
+                  tabs: card.tabNames.join(', ')
+                })}
           </span>
           {!expanded ? <HerdrClaudeAccountPill card={card} /> : null}
         </span>
+        {store ? <BorcaTaskSummary task={store} /> : null}
         <HerdrCardLiveLine tabs={tabs} steps={card.steps} showSteps={!showStrip} />
         {!expanded && (card.repo || card.pr) ? (
           <span className="-mt-1 block px-2.5 pb-1.5">
@@ -221,8 +233,9 @@ export function HerdrTaskCard({
               <HerdrRepoPrLine repo={card.repo} pr={card.pr} detailed />
             </div>
           ) : null}
+          {store ? <BorcaTaskDetails task={store} /> : null}
           <HerdrClaudeAccountPicker card={card} />
-          {linearCreate ? <HerdrLinearIssueCreate card={card} /> : null}
+          {linearCreate && !store ? <HerdrLinearIssueCreate card={card} /> : null}
           <ul className="space-y-0.5">
             {tabs.map((tab) => (
               <li

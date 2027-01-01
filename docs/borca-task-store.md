@@ -1,0 +1,342 @@
+# Borca task store (Phase 2)
+
+Phase 2 of the bot-centric board (spec `bot-centric-board-spec.md`, sections 1, 2.2, 3, 4, 5.1 and 6). Borca keeps its own tasks, so bots can stop creating Linear issues. **Sessions stay in Herdr**: Borca only records which Herdr tabs belong to a task and shows their live state from the Herdr data it already polls.
+
+- Off by default. Until `taskStore.enabled` is `true`, nothing is created, no port is opened and every board looks exactly as before.
+- When it is on, a project with no tasks in the store (or whose store cannot be read) still shows today's Herdr cards.
+- One writer: the Borca app on the host (intended: DESKTOP-DR4BFHS). Bots write through its task API, never to the files.
+- Nothing here talks to Linear. The Linear import reads an export file.
+
+## Turn it on
+
+In the active profile's `task-stages.json` (top-level `"enabled": true` is also required):
+
+```json
+"taskStore": { "enabled": true }
+```
+
+| Key                       | Default | Meaning                                                                                                                |
+| ------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `taskStore.enabled`       | `false` | Open the store and show its tasks on the boards.                                                                       |
+| `taskStore.dir`           | `null`  | Absolute folder for the store. Default `<profile>/borca-tasks`. Relative paths are ignored.                            |
+| `taskStore.api.enabled`   | `true`  | Run the bots' task API while the store is on.                                                                          |
+| `taskStore.api.port`      | `6791`  | TCP port, 1024–65535. Separate from the phone board (6790).                                                            |
+| `taskStore.api.tailscale` | `false` | Also listen on this machine's Tailscale IPv4 (100.64.0.0/10), for bots on other machines. Loopback is always included. |
+
+Changes apply on the next config reload (within `pollSeconds`). Borca starts the store a few seconds after launch when `task-stages.json` mentions `"taskStore"`, even if the Workspace board is never opened. The log shows `task-store: open at …` and `task-store: task API listening on http://127.0.0.1:6791`.
+
+If Tailscale is requested but absent, the API listens on 127.0.0.1 only and logs `Tailscale listener skipped`. `0.0.0.0`, LAN addresses and host names are never used.
+
+## Files
+
+Packaged Borca on Windows: `%APPDATA%\borca\profiles\<profile>\borca-tasks\`; macOS: `~/Library/Application Support/borca/profiles/<profile>/borca-tasks/`.
+
+```text
+borca-tasks/
+  host.json                  schema version, last open time
+  api.json                   {"url": "http://127.0.0.1:6791", "urls": [...], "pid": …} while the API listens
+  tokens/
+    admin.token              Ben: every project, accepted on 127.0.0.1 only
+    bots/<bot id>.token      one per registered bot
+  projects/
+    zhy/ duricor/ ditlo/ whippets/
+      registry.json          the project and its bots (seeded once from the Bots registry, then Ben's to edit)
+      tasks.json             snapshot: counter, idempotency keys, import keys, tasks
+      events.jsonl           append-only history, one JSON event per line
+      backups/tasks-YYYYMMDD.json   one copy per day, newest 7 kept
+```
+
+- Plain JSON (UTF-8), readable without Borca. Times are ISO 8601 UTC strings.
+- **Writes:** each project has its own write queue. A change appends its event to `events.jsonl` (flushed to disk) and then replaces `tasks.json` through a temp file and rename. A crash leaves the old or the new `tasks.json`, never a half-written one. On the next start, events newer than `tasks.json` (`seq > lastEventSeq`) are replayed. A torn last line in `events.jsonl` is ignored; an unreadable line in the middle keeps the project offline.
+- **Unreadable project:** a project whose `registry.json`, `tasks.json` or `events.jsonl` cannot be read is marked unavailable. Its API calls answer `503 unavailable`, its board falls back to Herdr cards, and Borca never overwrites its files. The other projects keep working.
+- Files are created with mode 0600 and folders 0700 (Unix). Nothing is written outside this folder.
+
+### registry.json
+
+```json
+{
+  "schemaVersion": 1,
+  "project": { "id": "zhy", "name": "zhy", "prefix": "ZHY", "leadBot": "zhy" },
+  "bots": [
+    {
+      "id": "mayou",
+      "name": "@zhy Mayou",
+      "spaces": [{ "machine": "desktop", "space": "mayou" }],
+      "herdrPrefix": "mayou"
+    }
+  ]
+}
+```
+
+Seeded from the Bots view registry (`docs/borca-bots-view.md`: defaults plus `task-stages.json` `bots`) the first time the project opens. After that the file is authoritative for tokens and link checks; edit it to add a bot (then restart Borca or wait for a reload to get its token). Prefixes: zhy `ZHY`, duricor `DUR`, ditlo `DIT`, whippets `WHI`. Lead bots: `zhy`, `duricor`, `ditlo`, `whippets`.
+
+### Task
+
+| Field                                | Meaning                                                                                                                      |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `id`                                 | `ZHY-241`: project prefix + number. Imported tasks keep their Linear key.                                                    |
+| `project`, `ownerBot`                | The project and the bot whose lane shows it.                                                                                 |
+| `unassigned`                         | Imported without a known bot: shown in the lead bot's lane, marked "unassigned", until someone sets `ownerBot`.              |
+| `title`, `description`               | Title (≤ 300 chars, one line) and description (≤ 50 000 chars).                                                              |
+| `state`                              | `open`, `done` or `cancelled`.                                                                                               |
+| `stage`                              | `plan`, `build`, `review` or `needs-you` (for open tasks).                                                                   |
+| `pinned`                             | Never hidden by "hide finished".                                                                                             |
+| `needsYou`                           | `{ question, raisedAt, by }` or null. Shown as **Needs you** until cleared. Closing clears it.                               |
+| `notes`                              | `[{ at, by, text }]`, appended with a timestamp.                                                                             |
+| `prs`                                | `[{ url, addedAt, by }]`, http(s) URLs, at most 50.                                                                          |
+| `aliases`                            | Other keys that find this task (an old Linear key that is not the id).                                                       |
+| `links`                              | Herdr tabs: `{ backend: "herdr", machine, space, terminal, tab, role, linkedAt, by }`.                                       |
+| `createdAt`, `updatedAt`, `closedAt` | ISO times.                                                                                                                   |
+| `closingSummary`                     | Set by close/cancel.                                                                                                         |
+| `revision`                           | Starts at 1, +1 on every change. `ifRevision` refuses a stale write.                                                         |
+| `import`                             | For imported tasks: `{ source: "linear", workspace, issueId, key, url, linearState, importedAt, importedRevision, labels }`. |
+
+Counter: `tasks.json` `nextNumber` only grows. Closing, cancelling or an import never frees a number, and a number already used (for example by an imported key) is skipped.
+
+### Event (one line of events.jsonl)
+
+```json
+{"seq":7,"at":"2027-01-02T03:04:05.000Z","actor":"bot:mayou","project":"zhy","task":"ZHY-241","type":"updated","revision":3,"detail":{"stage":"review","note":"ready for review"},"after":{…the whole task…},"nextNumber":242}
+```
+
+Types: `created`, `updated`, `closed`, `cancelled`, `reopened`, `linked`, `unlinked`, `imported`, `import-updated`. `after` is the whole task after the change, which is what replay uses. Actors: `bot:<id>`, `admin` (Ben), `import:linear`.
+
+## Tokens and scopes
+
+On first start Borca creates `tokens/admin.token` and one `tokens/bots/<bot id>.token` per registered bot (256 random bits, mode 0600). The store keeps only their SHA-256 digests in memory for the lookup.
+
+| Token                | Can do                                                                                                                                                                           |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a bot (`mayou`)      | Its own project only. Sees and changes the tasks it owns. Creates tasks for itself. Links tabs of its own Herdr spaces. Can hand one of its tasks to another bot of the project. |
+| the lead bot (`zhy`) | Every task of its project; creates tasks for any bot of the project; links tabs of any space of the project.                                                                     |
+| `admin` (Ben)        | Every project; the Linear import. Accepted only from 127.0.0.1.                                                                                                                  |
+
+- Another project's task id, an unknown id and another bot's task all answer **404 not-found**, with no detail.
+- `--project` other than the token's project on create is refused (403).
+- `X-Borca-As` (sent by the CLI from `--as`) must match the token's bot, so a bot cannot use another bot's token by mistake.
+- Requests that carry an `Origin` header (browsers) are refused, so a web page cannot drive the API.
+- **Rotate a token:** delete its file; a new one is written on the next config reload (within `pollSeconds`). Revoke by deleting and restarting Borca.
+- For a bot on another machine (mac-mini, MacBook): turn on `taskStore.api.tailscale`, copy that bot's token file to the machine (outside any repo), and pass `--url http://<desktop Tailscale IP>:6791 --token-file <path>`.
+
+This is application-level separation. Processes of the same OS user can read the token files; separate OS accounts would be needed for a hard boundary.
+
+## For bots: the CLI
+
+The command is the bundled Orca CLI with the `borca-task` subcommand. It needs no Orca runtime, only the task API:
+
+- Windows (Borca installed): `"<Borca install dir>\resources\bin\orca.cmd" borca-task …`
+- macOS: `/Applications/Borca.app/Contents/Resources/bin/orca borca-task …`
+- From this repo (development): `node out/cli/index.js borca-task …` after `pnpm run build:cli`.
+
+It finds the store folder of the active profile (`%APPDATA%\borca\profiles\<active>\borca-tasks`), reads the API address from `api.json` and the token from `tokens/bots/<--as>.token`. Overrides, in order of precedence:
+
+| What         | Flag                  | Environment                                                         | Default                                                            |
+| ------------ | --------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| identity     | `--as <bot>`          | `BORCA_BOT`                                                         | required                                                           |
+| token        | `--token-file <path>` | `BORCA_TASK_TOKEN_FILE`, then `BORCA_TASK_TOKEN` (the token itself) | `<store>/tokens/bots/<bot>.token` (`admin.token` for `--as admin`) |
+| API address  | `--url <url>`         | `BORCA_TASK_URL`                                                    | `<store>/api.json`, else `http://127.0.0.1:6791`                   |
+| store folder | `--store-dir <dir>`   | `BORCA_TASKS_DIR`                                                   | the active profile's `borca-tasks`                                 |
+
+Text that may hold quotes, newlines or Chinese goes in UTF-8 files: `--desc-file`, `--note-file`, `--needs-you-file`, `--summary-file`, `--title-file`, `--text-file`. `-` reads stdin. A BOM is stripped. Every command takes `--json`.
+
+```sh
+# Register a task (idempotent: the same --key returns the same task)
+orca borca-task start --as mayou --title "Align brade results" --key mayou-20270101-brade --desc-file ./brief.md --json
+# → {"id":"ZHY-241","project":"zhy","ownerBot":"mayou","state":"open","stage":"plan","revision":1,…,"created":true}
+
+orca borca-task get ZHY-241 --as mayou --json
+orca borca-task list --as mayou --state open --json              # open | done | cancelled | all
+orca borca-task list --as zhy --search ZHY-81 --state all        # lead bot: whole project; search finds old keys
+
+orca borca-task update ZHY-241 --as mayou --stage review --note-file ./note.md --if-revision 3
+orca borca-task update ZHY-241 --as mayou --pr https://github.com/org/repo/pull/12
+orca borca-task needs-you ZHY-241 --as mayou --text-file ./question.md
+orca borca-task update ZHY-241 --as mayou --clear-needs-you
+orca borca-task update ZHY-241 --as mayou --owner lele           # hand off (lead bot: any task)
+orca borca-task update ZHY-241 --as mayou --pin                  # --unpin
+
+orca borca-task link ZHY-241 --as mayou --machine desktop --space mayou --terminal t3w --tab mayou-brade-client --role client
+orca borca-task unlink ZHY-241 --as mayou --terminal t3w
+
+orca borca-task close ZHY-241 --as mayou --summary-file ./summary.md
+orca borca-task cancel ZHY-241 --as mayou --summary-file ./reason.md
+orca borca-task reopen ZHY-241 --as mayou
+orca borca-task events ZHY-241 --as mayou                        # the task's timeline
+orca borca-task whoami --as mayou
+```
+
+Text output is one line per task, for example `ZHY-241 [open/review] @mayou r4 Align brade results`. With `--json` the task object is printed as returned by the API. Errors go to stderr; with `--json` as `{"ok":false,"error":{"code":"revision-conflict","message":"…","exitCode":4}}`.
+
+| Exit code | Meaning                                                                                                     |
+| --------- | ----------------------------------------------------------------------------------------------------------- |
+| 0         | OK                                                                                                          |
+| 1         | Other error                                                                                                 |
+| 2         | Invalid command, option or value (`invalid`, `too-large`)                                                   |
+| 3         | Not found (also another project's or another bot's task)                                                    |
+| 4         | Conflict: `revision-conflict` (read again and retry), `invalid-state` (e.g. already closed), `key-conflict` |
+| 5         | Auth: missing/unknown token, `--as` does not match the token, a refused `--project` or space                |
+| 6         | Borca unavailable: the API is not reachable, or the project's store cannot be read                          |
+
+**When exit 6 happens** the command recorded nothing and does not retry. Keep working in Herdr directly (`hc ls`, `hc read`, `herdr-app do tab.new`), name new tabs without inventing a numbered id (for example `mayou-brade-client`), and register/link them once Borca is back (`docs/borca-fallback.md`).
+
+Closing or cancelling a task never closes its terminals. Linking only records a tab; Borca does not start, type into or close anything in Herdr.
+
+## For bots: the HTTP API
+
+Base URL `http://127.0.0.1:6791` (and `http://<Tailscale IPv4>:6791` with `api.tailscale`). JSON in and out (`Content-Type: application/json`, UTF-8, at most 1 MiB; the import 32 MiB).
+
+Every request: `Authorization: Bearer <contents of the token file>`. Optional `X-Borca-As: <bot id>` must match the token. No `Origin` header.
+
+| Method and path                           | Body                                                                                                                 | Answer                                                                |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `GET /v1/whoami`                          | —                                                                                                                    | `{ok, identity:{kind, bot, project, lead}}`                           |
+| `GET /v1/tasks?state=&owner=&q=&project=` | — (`state`: open (default), done, cancelled, all; `project`: admin only)                                             | `{ok, tasks:[…]}`                                                     |
+| `POST /v1/tasks`                          | `{key, title, description?, ownerBot?, stage?, pinned?, project?}`                                                   | 201 `{ok, created:true, task}`; 200 `{created:false}` for a known key |
+| `GET /v1/tasks/<id>`                      | — (`<id>` may be an alias such as an old Linear key)                                                                 | `{ok, task}`                                                          |
+| `PATCH /v1/tasks/<id>`                    | any of `{ifRevision, title, description, stage, note, addPrs, removePrs, needsYou, clearNeedsYou, ownerBot, pinned}` | `{ok, task}`                                                          |
+| `POST /v1/tasks/<id>/close`               | `{summary?, ifRevision?}`                                                                                            | `{ok, task}` (state `done`)                                           |
+| `POST /v1/tasks/<id>/cancel`              | `{summary?, ifRevision?}`                                                                                            | `{ok, task}` (state `cancelled`)                                      |
+| `POST /v1/tasks/<id>/reopen`              | `{ifRevision?}`                                                                                                      | `{ok, task}`                                                          |
+| `POST /v1/tasks/<id>/links`               | `{machine, space, terminal, tab?, role?, ifRevision?}` (`terminal` may be `desktop/t3w`)                             | `{ok, task}`                                                          |
+| `POST /v1/tasks/<id>/unlink`              | `{terminal, machine?, ifRevision?}`                                                                                  | `{ok, task}`                                                          |
+| `GET /v1/tasks/<id>/events`               | —                                                                                                                    | `{ok, events:[…]}`                                                    |
+| `POST /v1/import[?dryRun=1]`              | `{export:<export file>, dryRun?}` (admin only)                                                                       | `{ok, report}`                                                        |
+
+Unknown fields are refused (`400 invalid`), so a typo never silently does nothing. An update that changes nothing returns the task without a new revision. Notes and PR links may be added to a closed task; every other change needs it open (`409 invalid-state`).
+
+Example:
+
+```http
+POST /v1/tasks HTTP/1.1
+Host: 127.0.0.1:6791
+Authorization: Bearer 3q2-…(43 characters)
+X-Borca-As: mayou
+Content-Type: application/json; charset=utf-8
+
+{"key":"mayou-20270101-brade","title":"Align brade results","description":"对齐 brade 结果"}
+```
+
+```http
+HTTP/1.1 201 Created
+Content-Type: application/json; charset=utf-8
+
+{"ok":true,"created":true,"task":{"id":"ZHY-241","project":"zhy","ownerBot":"mayou","unassigned":false,"title":"Align brade results","description":"对齐 brade 结果","state":"open","stage":"plan","pinned":false,"needsYou":null,"notes":[],"prs":[],"aliases":[],"links":[],"createdAt":"2027-01-02T03:04:05.000Z","updatedAt":"2027-01-02T03:04:05.000Z","closedAt":null,"closingSummary":null,"createdBy":"bot:mayou","revision":1,"import":null}}
+```
+
+Errors: `{"ok":false,"error":{"code":"…","message":"…"}}` (`revision-conflict` also carries the current `revision`).
+
+| HTTP | code                | When                                                                                                                                                                 |
+| ---- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | `invalid`           | Bad JSON, unknown field, bad value, missing key or title, not `application/json`                                                                                     |
+| 401  | `unauthorized`      | Missing or unknown token; admin token from a non-loopback address                                                                                                    |
+| 403  | `forbidden`         | `X-Borca-As` mismatch, `Origin` present, another `--project`, a space of another bot or project, creating for another bot (non-lead), import without the admin token |
+| 404  | `not-found`         | Unknown route; unknown id; another project's or another bot's task                                                                                                   |
+| 409  | `revision-conflict` | `ifRevision` is not the current revision                                                                                                                             |
+| 409  | `invalid-state`     | Closing a closed task, reopening an open one, changing a closed task, moving a tab off a task the caller cannot see                                                  |
+| 409  | `key-conflict`      | The idempotency key was used by a task the caller cannot see                                                                                                         |
+| 413  | `too-large`         | Body or a field over its limit                                                                                                                                       |
+| 503  | `unavailable`       | The project's store cannot be read or written                                                                                                                        |
+
+## Board
+
+With the store on, each project that has at least one task in the store (open or in History) takes its board from the store. Other projects, and every project while the store is off, empty or unavailable, show exactly today's Herdr cards.
+
+**Desktop Bots view** (`docs/borca-bots-view.md`):
+
+- An open store task is a card in its owner bot's lane (the lead bot's lane if that bot is not on the board, marked **unassigned** for imported tasks without a bot). The card header shows the task id and title, a Borca badge, the stage, and the needs-you question.
+- Its tabs are the Herdr tabs it is linked to, with their live state from the Herdr poll. A tab matches a link by machine + terminal id, or by machine + space + tab name. A Herdr card of that project whose task name starts with the task id or an alias (`ZHY-81-longyan01-rules`) joins the task as a whole, so tabs not renamed since Linear keep working. Matching is limited to the spaces of that project's bots.
+- Tabs a store task took leave their Herdr card. Herdr cards with no store task stay in their lane as before.
+- Expanding the card shows the description, last note, PR links and the usual tab list: last output, Jump, reply and permission answers work as on Herdr cards. "+ Linear issue" is not offered on a store card.
+- Needs you: a question on the task, the Needs-you stage, or a permission/stall flag on one of its tabs.
+- Hide finished and idle: a store card is never hidden while pinned, needing Ben or with a working tab; it hides once all its tabs are finished (or it has none) and nothing changed for `board.hideFinishedAfterHours`.
+- **Live | History** switch beside the project filter (single project only). History lists done and cancelled tasks of that project, newest first, with id, old Linear key, bot, closed date, outcome, summary and PRs. The search box matches id, old key, title, summary and bot.
+
+**Phone Bots view**: the same cards (id, title, stage, bot lane, linked tabs with live state, needs-you question) and a History list per project with the same search, fetched read-only from `GET /api/history?project=<id>&q=<text>`. The phone board stays read-only: it has no write route, and the task API is a separate listener.
+
+## Linear import (read-only)
+
+Nothing calls Linear. Whoever exports writes one JSON file per project, then Ben imports it.
+
+### Export file format
+
+```json
+{
+  "format": "borca-linear-export",
+  "version": 1,
+  "project": "zhy",
+  "workspace": { "id": "<Linear workspace id>", "name": "…" },
+  "exportedAt": "2027-01-02T00:00:00Z",
+  "gaps": ["archived issues before … were not returned"],
+  "issues": [
+    {
+      "id": "<Linear issue id>",
+      "identifier": "ZHY-81",
+      "title": "…",
+      "description": "…",
+      "state": { "name": "In Review", "type": "started" },
+      "labels": [{ "name": "mayou" }],
+      "createdAt": "…",
+      "updatedAt": "…",
+      "completedAt": null,
+      "canceledAt": null,
+      "url": "https://linear.app/…",
+      "project": { "name": "…" },
+      "comments": [{ "body": "…", "createdAt": "…", "user": { "name": "…" } }],
+      "attachments": [{ "url": "https://github.com/org/repo/pull/12" }],
+      "bot": "mayou"
+    }
+  ]
+}
+```
+
+- `workspace` may be a string. `issues`, `labels`, `comments` and `attachments` may be plain lists or GraphQL connections (`{ "nodes": [...] }`). `state` may be a plain name. `bot` is optional (the exporter's own assignment).
+- Required per issue: `id`, `identifier` (a key like `ZHY-81`), `title`. Bad issues are listed in the report and skipped; the rest import.
+
+### Rules
+
+- **State:** Linear type `backlog`, `unstarted`, `triage`, `started` → open task; `completed` → done; `canceled` → cancelled (History). Without a type, the state name decides. Stage of an open task: name containing "review" → review; `started`/"progress" → build; else plan.
+- **Id:** the Linear key stays the id when it has the project's prefix and is free. Otherwise (another prefix, or the id is already taken) the task gets the next number and the Linear key becomes an alias, listed as "renamed" in the report.
+- **Counter:** one above the highest imported number with the project's prefix, closed issues included, and never lower than before.
+- **Idempotent** by workspace + issue id (`tasks.json` `imports`). A second run updates a task that nobody changed in Borca since the last import, leaves identical ones alone, and skips (reports) tasks changed in Borca.
+- **Owner bot**, first match: the issue's `bot`; `herdr.workItemLinks` (key → Herdr task → space → bot); a current Herdr tab named `<key>-…`; a label equal to a bot id, name, `herdrPrefix` or space name; a title starting `<bot>:`, `[bot]` or `bot -`. Otherwise the lead bot, marked **unassigned**.
+- Kept: title, description, created/closed times, Linear state name, labels, URL, the 3 newest comments as notes (`by: linear:<name>`), GitHub PR attachments as PR links.
+
+### Run it
+
+```sh
+# Counts only, Borca not needed, nothing written anywhere:
+orca borca-task import --file /path/zhy.json --dry-run --offline
+# Counts against the live store (Borca running, admin token, 127.0.0.1):
+orca borca-task import --file /path/zhy.json --dry-run --as admin
+# The import:
+orca borca-task import --file /path/zhy.json --as admin --json
+```
+
+The report: `total, open, done, cancelled, unassigned, highestKey, nextNumber, create, update, unchanged, skipped, renamed, byBot, invalid, gaps` plus one item per issue.
+
+Cutover order per project (spec 5.2): dry run → review unassigned → pause the project's bots → import → switch the bots' rule to `orca borca-task start` → confirm. Import **before** bots create store tasks in that project, so new numbers start above the Linear keys.
+
+## Zero lock-in
+
+- The store is one folder in Borca's profile. It writes nothing to `~/.claude`, cswap, Herdr, repos or Linear, and adds no hooks.
+- Turn it off with `"taskStore": { "enabled": false }`: the API closes, `api.json` is removed, and the boards show Herdr cards again. The folder stays for later or can be deleted.
+- Export: the files are the export (copy `projects/<project>/`).
+
+## Code map
+
+Borca-only:
+
+- `src/shared/task-stages/task-store/`: `task-store-types.ts` (schema, error codes, limits), `task-store-registry.ts` (ids, prefixes, registries), `task-store-input.ts` (request validation), `task-store-mutations.ts` and `task-store-links.ts` (pure changes and scopes), `task-store-linear-export.ts` (export file parsing), `task-store-linear-import.ts` (plan, dry run, apply), `task-store-board.ts` (board data, tab matching, history search).
+- `src/main/task-stages/task-store/`: `task-store.ts` (the store), `task-store-files.ts` (atomic writes, event log, backups), `task-store-tokens.ts`, `task-store-api-server.ts`, `task-store-controller.ts` (follows config), `task-store-config.ts`, `task-store-sync.ts`.
+- `src/cli/borca-tasks/`: `borca-task-cli.ts`, `borca-task-client.ts`, `borca-task-format.ts`, `borca-task-offline-import.ts`.
+- Board: `src/renderer/src/task-stages/` (`store-board-cards.ts`, `TaskStageBotsBoard.tsx` with the Live | History switch, `BorcaTaskHistory.tsx`, `BorcaTaskCardInfo.tsx`, store details in `HerdrTaskCard.tsx`, `storeTask`/`laneBot` on `task-stage-card-model.ts`, the `zhyTaskStore*` fixtures) and `src/main/task-stages/web-board/` (`web-board-store.ts`, `web-board-client-history.ts`, `/api/history` in `web-board-server.ts`, store cards in `web-board-model.ts` and `web-board-client.ts`).
+- Wiring in Borca files: `task-stages-config.ts` (`taskStore`), `task-stages-ipc.ts` (controller and snapshot merge), `task-stages-web-board-startup.ts` (start at launch), `src/shared/task-stages/task-stages-types.ts` (`snapshot.taskStore`), `task-stages-bot-board.ts` (`laneBot`).
+
+Upstream hook-in: `src/cli/index.ts`, a few lines dispatching `orca borca-task` before the general CLI loads.
+
+## Not verified
+
+- Not run on DESKTOP-DR4BFHS, in the packaged app, or with real bots. Tested with unit tests, fixtures and local HTTP on a Linux dev box. The desktop Bots view was checked as a component fixture (`TaskStageBotsBoard:zhyTaskStore`, `:zhyTaskStoreHistory`); the phone page in headless Chrome at 390 px against a fake snapshot on 127.0.0.1 (store card, History, search by old key).
+- Not clicked through in the real Electron app: the Live | History switch, and Jump / reply / permission answers on a store card (they reuse the Herdr card's code paths unchanged).
+- The Windows `orca.cmd` launcher path was not exercised with `borca-task`.
+- No real Linear export was available while building the importer; it was built against fixtures in the format above.

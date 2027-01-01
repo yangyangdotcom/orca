@@ -1,3 +1,4 @@
+import { parseLinearExport } from '#shared/task-stages/task-store/task-store-linear-export'
 import { join } from 'node:path'
 import { errorMessage } from '#shared/errors/error-message'
 import {
@@ -14,7 +15,6 @@ import type {
   UpdateTaskInput
 } from '#shared/task-stages/task-store/task-store-input'
 import {
-  parseLinearExport,
   planLinearImport,
   type LinearImportOptions,
   type LinearImportReport

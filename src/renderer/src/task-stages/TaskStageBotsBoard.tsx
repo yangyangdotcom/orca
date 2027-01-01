@@ -16,6 +16,9 @@ import {
 import type { TaskStage } from '../../../shared/task-stages/task-stages-types'
 import { BotAvatar } from './BotAvatar'
 import { buildDesktopBotBoard, herdrBoardCards, hiddenBoardKeys } from './bots-board-model'
+import { storeBoardCards } from './store-board-cards'
+import { BorcaTaskHistory } from './BorcaTaskHistory'
+import { boardHideAfterHours } from '#shared/task-stages/task-stages-board-hide'
 import { HerdrTaskCard } from './HerdrTaskCard'
 import { TaskStageFlagBadge } from './TaskStageFlagBadge'
 import type { TaskStageCardModel } from './task-stage-card-model'
@@ -69,7 +72,9 @@ function BotTaskRow({ card }: { card: TaskStageCardModel }): React.JSX.Element {
   const t = useTranslate()
   const stageLabel = useStageLabel()
   const [open, setOpen] = useState(false)
-  const { key, title } = splitTaskKey(card.task)
+  const { key, title } = card.storeTask
+    ? { key: card.storeTask.id, title: card.storeTask.title }
+    : splitTaskKey(card.task)
   const progress = cardLiveProgress(card.tabs, card.steps)
   if (open) {
     return (
@@ -225,7 +230,12 @@ function SelectorButton({
  * compact rows. Mounted over the stage lanes by use-bots-board-overlay.tsx; read-only grouping of
  * the same cards, so hiding, expanding and the Herdr card's actions behave as in the Stages view.
  */
-export function TaskStageBotsBoard(): React.JSX.Element | null {
+export function TaskStageBotsBoard({
+  defaultHistory = false
+}: {
+  /** Open on History (component fixture); the board itself starts on Live. */
+  defaultHistory?: boolean
+} = {}): React.JSX.Element | null {
   const t = useTranslate()
   const bots = useTaskStagesStore((s) => s.snapshot?.bots ?? null)
   const tasks = useTaskStagesStore((s) => s.snapshot?.tasks)
@@ -234,26 +244,53 @@ export function TaskStageBotsBoard(): React.JSX.Element | null {
   const hiddenCards = useTaskStagesStore((s) => s.hiddenCards)
   const showHidden = useTaskStagesStore((s) => s.showHiddenCards)
   const remembered = useTaskStagesStore((s) => s.botsSelection)
+  const taskStore = useTaskStagesStore((s) => s.snapshot?.taskStore)
+  const generatedAt = useTaskStagesStore((s) => s.snapshot?.generatedAt ?? 0)
+  const hideAfter = useTaskStagesStore((s) => s.snapshot?.board?.hideFinishedAfterHours)
+  const [history, setHistory] = useState(defaultHistory)
 
-  const board = useMemo(() => {
+  const merged = useMemo(() => {
     if (!bots) {
       return null
     }
-    const cards = herdrBoardCards({ herdrOnlyCards, cardsByWorktreeId, tasks: tasks ?? [] })
-    return buildDesktopBotBoard({
-      cards,
+    const herdr = herdrBoardCards({ herdrOnlyCards, cardsByWorktreeId, tasks: tasks ?? [] })
+    // Borca task store: projects with store tasks take their cards from it (fallback otherwise).
+    const store = storeBoardCards({
+      cards: herdr,
+      store: taskStore,
       bots,
-      hiddenKeys: hiddenBoardKeys(cards, hiddenCards),
-      showHidden
+      now: generatedAt,
+      hideFinishedAfterHours: boardHideAfterHours(hideAfter)
     })
-  }, [bots, tasks, herdrOnlyCards, cardsByWorktreeId, hiddenCards, showHidden])
+    const hiddenKeys = new Set([...hiddenBoardKeys(herdr, hiddenCards), ...store.hiddenKeys])
+    return {
+      storeProjects: store.storeProjects,
+      board: buildDesktopBotBoard({ cards: store.cards, bots, hiddenKeys, showHidden })
+    }
+  }, [
+    bots,
+    tasks,
+    herdrOnlyCards,
+    cardsByWorktreeId,
+    hiddenCards,
+    showHidden,
+    taskStore,
+    generatedAt,
+    hideAfter
+  ])
 
-  if (!bots || !board) {
+  if (!bots || !merged) {
     return null
   }
+  const board = merged.board
   const selection = normalizeBotSelection(remembered, bots.projects)
   const view = selectBotBoard(board, selection)
   const single = selection !== ALL_PROJECTS && selection !== UNASSIGNED_SELECTION
+  const storeProject =
+    single && merged.storeProjects.has(selection)
+      ? (taskStore?.projects.find((p) => p.project === selection) ?? null)
+      : null
+  const showHistory = history && storeProject !== null
   const unassignedCount = board.unassigned.all.length
   const needsYou =
     view.sections.reduce((n, s) => n + s.needsYouCount, 0) + (view.unassigned?.needsYouCount ?? 0)
@@ -310,54 +347,76 @@ export function TaskStageBotsBoard(): React.JSX.Element | null {
             {t('taskStages.bots.needYouCount', '{{count}} need you', { count: needsYou })}
           </span>
         ) : null}
+        {storeProject ? (
+          <div
+            role="group"
+            aria-label={t('taskStages.store.liveHistory', 'Live or History')}
+            className="flex items-center rounded-md border border-worktree-sidebar-border p-0.5"
+          >
+            <SelectorButton value="live" pressed={!showHistory} onClick={() => setHistory(false)}>
+              {t('taskStages.store.live', 'Live')}
+            </SelectorButton>
+            <SelectorButton value="history" pressed={showHistory} onClick={() => setHistory(true)}>
+              {t('taskStages.store.history', 'History')}
+            </SelectorButton>
+          </div>
+        ) : null}
         <span className="ml-auto text-3xs text-muted-foreground" title={bots.localMachineSource}>
           {local}
         </span>
       </div>
-      <div
-        className={`min-h-0 flex-1 ${single ? 'scrollbar-sleek overflow-x-auto overflow-y-hidden' : 'scrollbar-sleek overflow-auto'}`}
-      >
-        {view.sections.map((section) => (
-          <div
-            key={section.project.id}
-            data-task-stages-bots-section={section.project.id}
-            className={single ? 'h-full' : 'mb-4'}
-          >
-            {single ? null : (
-              <h3 className="mb-1.5 text-[12px] font-semibold text-foreground">
-                {section.project.name}
-                {section.needsYouCount > 0 ? (
-                  <span className="ml-2 text-3xs font-medium text-amber-700 dark:text-amber-300">
-                    {t('taskStages.bots.needYouCount', '{{count}} need you', {
-                      count: section.needsYouCount
-                    })}
-                  </span>
-                ) : null}
-              </h3>
-            )}
-            <div className={`flex items-start gap-3 ${single ? 'h-full' : 'overflow-x-auto pb-1'}`}>
-              {section.lanes.map((lane) => (
-                <BotLaneColumn key={lane.id} lane={lane} fill={single} />
-              ))}
+      {showHistory && storeProject ? (
+        <div className="min-h-0 flex-1">
+          <BorcaTaskHistory entries={storeProject.history} projectName={storeProject.name} />
+        </div>
+      ) : (
+        <div
+          className={`min-h-0 flex-1 ${single ? 'scrollbar-sleek overflow-x-auto overflow-y-hidden' : 'scrollbar-sleek overflow-auto'}`}
+        >
+          {view.sections.map((section) => (
+            <div
+              key={section.project.id}
+              data-task-stages-bots-section={section.project.id}
+              className={single ? 'h-full' : 'mb-4'}
+            >
+              {single ? null : (
+                <h3 className="mb-1.5 text-[12px] font-semibold text-foreground">
+                  {section.project.name}
+                  {section.needsYouCount > 0 ? (
+                    <span className="ml-2 text-3xs font-medium text-amber-700 dark:text-amber-300">
+                      {t('taskStages.bots.needYouCount', '{{count}} need you', {
+                        count: section.needsYouCount
+                      })}
+                    </span>
+                  ) : null}
+                </h3>
+              )}
+              <div
+                className={`flex items-start gap-3 ${single ? 'h-full' : 'overflow-x-auto pb-1'}`}
+              >
+                {section.lanes.map((lane) => (
+                  <BotLaneColumn key={lane.id} lane={lane} fill={single} />
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
-        {view.unassigned &&
-        (view.unassigned.all.length > 0 || selection === UNASSIGNED_SELECTION) ? (
-          <div data-task-stages-bots-section="unassigned" className="mb-4">
-            <h3 className="mb-1.5 text-[12px] font-semibold text-foreground">
-              {t('taskStages.bots.unassignedTitle', 'Unassigned')}
-              <span className="ml-2 text-3xs font-normal text-muted-foreground">
-                {t(
-                  'taskStages.bots.unassignedHint',
-                  'Herdr spaces no bot owns (for example the work PC or desktop User). Not part of any project.'
-                )}
-              </span>
-            </h3>
-            <BotLaneColumn lane={view.unassigned} fill={false} />
-          </div>
-        ) : null}
-      </div>
+          ))}
+          {view.unassigned &&
+          (view.unassigned.all.length > 0 || selection === UNASSIGNED_SELECTION) ? (
+            <div data-task-stages-bots-section="unassigned" className="mb-4">
+              <h3 className="mb-1.5 text-[12px] font-semibold text-foreground">
+                {t('taskStages.bots.unassignedTitle', 'Unassigned')}
+                <span className="ml-2 text-3xs font-normal text-muted-foreground">
+                  {t(
+                    'taskStages.bots.unassignedHint',
+                    'Herdr spaces no bot owns (for example the work PC or desktop User). Not part of any project.'
+                  )}
+                </span>
+              </h3>
+              <BotLaneColumn lane={view.unassigned} fill={false} />
+            </div>
+          ) : null}
+        </div>
+      )}
     </div>
   )
 }

@@ -8,6 +8,8 @@ import type { TaskStageCardModel } from './task-stage-card-model'
 import { TaskStageBotsBoard } from './TaskStageBotsBoard'
 import { useTaskStagesStore } from './task-stages-store'
 import { NO_HIDDEN_CARDS } from './board-hide-finished-model'
+import { storeBoardTask } from '#shared/task-stages/task-store/task-store-board'
+import type { StoreTask } from '#shared/task-stages/task-store/task-store-types'
 
 const now = Date.now()
 
@@ -169,7 +171,7 @@ const CARDS: TaskStageCardModel[] = [
   })
 ]
 
-function snapshot(): TaskStagesSnapshot {
+function baseSnapshot(): TaskStagesSnapshot {
   return {
     enabled: true,
     generatedAt: now,
@@ -187,7 +189,105 @@ function snapshot(): TaskStagesSnapshot {
   }
 }
 
-function seed(selection: string): () => void {
+const iso = (ms: number) => new Date(ms).toISOString()
+
+/** Made-up store tasks (docs/borca-task-store.md): one linked to a live tab, one imported. */
+function storeSnapshot(): TaskStagesSnapshot {
+  const base = baseSnapshot()
+  const task = (over: Partial<StoreTask>): StoreTask => ({
+    id: 'ZHY-241',
+    project: 'zhy',
+    ownerBot: 'mayou',
+    unassigned: false,
+    title: 'Align brade results',
+    description: 'Compare brade totals between client and server.',
+    state: 'open',
+    stage: 'review',
+    pinned: false,
+    needsYou: { question: 'Merge PR #12 now?', raisedAt: iso(now - 5 * 60_000), by: 'bot:mayou' },
+    notes: [{ at: iso(now - 20 * 60_000), by: 'bot:mayou', text: 'Server side done.' }],
+    prs: [{ url: 'https://github.com/example/mayou/pull/12', addedAt: iso(now), by: 'bot:mayou' }],
+    aliases: [],
+    links: [
+      {
+        backend: 'herdr',
+        machine: 'desktop',
+        space: 'mayou',
+        terminal: 't3w',
+        tab: 'mayou-mjstats-sx-parity',
+        role: 'client',
+        linkedAt: iso(now),
+        by: 'bot:mayou'
+      }
+    ],
+    createdAt: iso(now - 3 * 3_600_000),
+    updatedAt: iso(now - 60_000),
+    closedAt: null,
+    closingSummary: null,
+    createdBy: 'bot:mayou',
+    revision: 4,
+    import: null,
+    ...over
+  })
+  const open = [
+    task({}),
+    task({
+      id: 'ZHY-81',
+      ownerBot: 'zhy',
+      unassigned: true,
+      title: 'Imported backlog item',
+      stage: 'plan',
+      needsYou: null,
+      notes: [],
+      prs: [],
+      links: []
+    })
+  ].map(storeBoardTask)
+  return {
+    ...base,
+    generatedAt: now,
+    taskStore: {
+      projects: [
+        {
+          project: 'zhy',
+          name: 'zhy',
+          status: 'ok',
+          leadBot: 'zhy',
+          open,
+          history: [
+            {
+              id: 'ZHY-77',
+              ownerBot: 'lele',
+              title: 'Old client fix',
+              state: 'done',
+              createdAt: now - 9 * 86_400_000,
+              closedAt: now - 2 * 86_400_000,
+              aliases: [],
+              summary: 'Shipped in 1.15.',
+              prs: ['https://github.com/example/lele/pull/3'],
+              importedFrom: 'ZHY-77'
+            },
+            {
+              id: 'ZHY-52',
+              ownerBot: 'mayou',
+              title: 'Dropped idea',
+              state: 'cancelled',
+              createdAt: now - 30 * 86_400_000,
+              closedAt: now - 20 * 86_400_000,
+              aliases: [],
+              summary: null,
+              prs: [],
+              importedFrom: 'ZHY-52'
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
+
+function seed(selection: string, withStore = false): () => void {
+  const snapshot = withStore ? storeSnapshot : baseSnapshot
   return () => {
     Reflect.set(window.api, 'taskStages', {
       snapshot: async () => snapshot(),
@@ -227,4 +327,21 @@ export const unassignedTray = defineFixture({
   width: 700,
   setup: seed('unassigned'),
   render: frame(320)
+})
+
+/** Borca task store on (docs/borca-task-store.md): store cards in zhy, Herdr cards elsewhere. */
+export const zhyTaskStore = defineFixture({
+  width: 1500,
+  setup: seed('zhy', true),
+  render: frame(600)
+})
+
+export const zhyTaskStoreHistory = defineFixture({
+  width: 900,
+  setup: seed('zhy', true),
+  render: () => (
+    <div className="bg-background p-3" style={{ height: 360 }}>
+      <TaskStageBotsBoard defaultHistory />
+    </div>
+  )
 })

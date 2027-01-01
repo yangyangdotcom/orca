@@ -37,6 +37,7 @@ import {
   type TaskStage,
   type TaskStagesSnapshot
 } from '../../../shared/task-stages/task-stages-types'
+import { webStoreCards, type WebStoreInfo } from './web-board-store'
 
 /**
  * What the phone board shows: the Herdr cards of the desktop board with their stage, flag,
@@ -72,6 +73,9 @@ export type WebBoardCard = {
   turns: number | null
   steps: StepProgress | null
   tabs: WebBoardTab[]
+  /** Borca task store card (web-board-store.ts): its task, and the lane it names directly. */
+  store?: WebStoreInfo
+  laneBot?: string | null
 }
 
 /** Card keys of one lane, for the page's current "hide finished" choice. */
@@ -98,6 +102,8 @@ export type WebBotLane = {
 export type WebBotSection = {
   id: string
   name: string
+  /** The project's board comes from the task store: the phone offers its History. */
+  store: boolean
   needsYou: number
   /** Needs Ben first, then working, then idle, then no task. */
   lanes: WebBotLane[]
@@ -230,13 +236,15 @@ export class WebBoardModel {
         this.stages.delete(key)
       }
     }
+    // Borca task store: projects with store tasks show them; others keep these Herdr cards.
+    const merged = webStoreCards(cards, snapshot.taskStore, snapshot.bots, hideOptions)
     return {
       enabled: true,
-      bots: snapshot.bots ? webBoardBots(cards, snapshot.bots) : null,
+      bots: snapshot.bots ? webBoardBots(merged.cards, snapshot.bots, merged.storeProjects) : null,
       now,
       generatedAt: snapshot.generatedAt,
       stages,
-      cards
+      cards: merged.cards
     }
   }
 }
@@ -278,7 +286,11 @@ function webLane(hiding: BotLane<WebBoardCard>, showing: BotLane<WebBoardCard>):
 }
 
 /** The Bots view for the phone, from the same shared grouping the desktop board uses. */
-export function webBoardBots(cards: readonly WebBoardCard[], bots: TaskStagesBots): WebBoardBots {
+export function webBoardBots(
+  cards: readonly WebBoardCard[],
+  bots: TaskStagesBots,
+  storeProjects: ReadonlySet<string> = new Set()
+): WebBoardBots {
   const signal = (card: WebBoardCard) =>
     botCardSignal(
       {
@@ -299,6 +311,7 @@ export function webBoardBots(cards: readonly WebBoardCard[], bots: TaskStagesBot
       return {
         id: section.project.id,
         name: section.project.name,
+        store: storeProjects.has(section.project.id),
         needsYou: section.needsYouCount,
         lanes: order.map((id) => lanes.find((lane) => lane.id === id)!)
       }

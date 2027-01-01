@@ -4,7 +4,11 @@ import {
   TASK_STAGES_CHANGED_CHANNEL,
   type TASK_STAGES_IPC_CHANNELS
 } from '../../shared/task-stages/task-stages-api'
-import { isTaskStage, type TaskStagesWorktreeRef } from '../../shared/task-stages/task-stages-types'
+import {
+  isTaskStage,
+  type TaskStagesSnapshot,
+  type TaskStagesWorktreeRef
+} from '../../shared/task-stages/task-stages-types'
 import { writeFileAtomically } from '../filesystem/atomic-file-publication'
 import { broadcastToAllWindows } from '../host/full-window-broadcast-port'
 import { ensureActiveOrcaProfile } from '../orca-profiles/profile-index-store'
@@ -14,7 +18,6 @@ import { TaskStagesLive } from './task-stages-live'
 import { WebBoardController } from './web-board/web-board-controller'
 import { TaskStoreController } from './task-store/task-store-controller'
 import { taskStoreSyncInput, withTaskStore } from './task-store/task-store-sync'
-import type { TaskStagesSnapshot } from '#shared/task-stages/task-stages-types'
 import type { StoreBoardData } from '#shared/task-stages/task-store/task-store-board'
 import { respondHerdrPermission, sendHerdrInput } from './herdr-input-actions'
 import { isHerdrPermissionDecision, parseSendHerdrInputArgs } from './herdr-input-commands'

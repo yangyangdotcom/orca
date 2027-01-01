@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { isPngDataUri } from '../../../shared/task-stages/task-stages-bot-avatar'
 import type { HerdrTabReadResult } from '../../../shared/task-stages/task-stages-types'
+import type { StoreHistoryEntry } from '#shared/task-stages/task-store/task-store-board'
 import { isHerdrTerminalId } from '../herdr-commands'
 import {
   WEB_BOARD_CSS,
@@ -65,6 +66,8 @@ export type WebBoardServerDeps = {
   readTab: (terminal: string) => Promise<HerdrTabReadResult>
   /** A bot's icon as a PNG data URI (shared botAvatarImage), or null: no icon, or unknown bot. */
   botAvatar?: (botId: string) => string | null
+  /** Borca task store History of one project, searched; null = no such store project (404). */
+  history?: (project: string, query: string) => StoreHistoryEntry[] | null
   now?: () => number
 }
 
@@ -261,11 +264,26 @@ export class WebBoardServer {
         return this.send(res, 200, 'application/json', JSON.stringify(this.deps.view()))
       case '/api/tab':
         return this.handleTab(res, url.searchParams.get('terminal') ?? '')
+      case '/api/history':
+        return this.handleHistory(res, url)
       case '/events':
         return this.handleEvents(req, res)
       default:
         return this.handleBotAvatar(res, url.pathname)
     }
+  }
+
+  /** Read-only History of a store-backed project (docs/borca-task-store.md). */
+  private handleHistory(res: ServerResponse, url: URL): void {
+    const entries = this.deps.history?.(
+      url.searchParams.get('project') ?? '',
+      url.searchParams.get('q') ?? ''
+    )
+    if (!entries) {
+      this.send(res, 404, 'application/json', '{"ok":false,"error":"no history for that project"}')
+      return
+    }
+    this.send(res, 200, 'application/json', JSON.stringify({ ok: true, entries }))
   }
 
   /** A bot's icon, decoded from its checked PNG data URI. Unknown bot or no icon: 404. */

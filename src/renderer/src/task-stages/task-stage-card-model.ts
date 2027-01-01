@@ -1,4 +1,5 @@
 import type { WorkspaceStatusDefinition } from '../../../shared/worktree/types'
+import type { StoreBoardTask } from '#shared/task-stages/task-store/task-store-board'
 import type { AgentStatusEntry } from '../../../shared/agent-status/contracts/agent-status-types'
 import {
   DEFAULT_APPROVAL_PATTERNS,
@@ -123,6 +124,10 @@ export type TaskStageCardModel = {
   repo?: TaskStageRepoStatus
   /** Matched GitHub PR; absent when none is known. */
   pr?: TaskStagePrLink
+  /** Borca task store (docs/borca-task-store.md): the store task this card shows. */
+  storeTask?: StoreBoardTask
+  /** Store cards name their Bots view lane directly (owner bot, else the lead bot). */
+  laneBot?: string | null
 }
 
 export function computeTaskStageCard(args: {

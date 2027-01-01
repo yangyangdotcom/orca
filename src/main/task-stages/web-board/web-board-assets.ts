@@ -86,6 +86,9 @@ pre.out { margin: 6px 0 0; max-height: 45vh; overflow: auto; white-space: pre-wr
   border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .err { color: var(--bad); font-size: 13px; }
 .empty { color: var(--muted); text-align: center; margin-top: 32px; }
+.needs { margin-top: 4px; padding: 2px 6px; border-radius: 6px; font-size: 12px; background: rgba(245, 158, 11, 0.18); }
+.history-item { padding: 6px 10px; }
+.search { width: 100%; margin: 6px 0; padding: 8px 10px; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
 .controls { flex-basis: 100%; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 6px; }
 .controls[hidden], .seg[hidden] { display: none; }
 .seg { display: flex; gap: 6px; min-width: 0; max-width: 100%; }
