@@ -11,6 +11,7 @@ src/**/*.d.ts
 !src/renderer/src/env.d.ts
 !src/renderer/src/mermaid.d.ts
 !src/types/build-constants.d.ts
+!src/shared/task-stages/task-stages-bot-avatar-png-inline.d.ts
 !src/packages/xterm/typings/*.d.ts
 !src/packages/xterm/addons/*/typings/*.d.ts
 !src/packages/xterm/src/**/*.d.ts
