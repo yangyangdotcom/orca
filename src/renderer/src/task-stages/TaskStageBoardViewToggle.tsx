@@ -4,6 +4,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import type { BoardView } from './bots-board-model'
 import { useTaskStagesStore } from './task-stages-store'
 import { setBoardView } from './use-board-view'
+import './workspace-board-full-width.css'
 
 /** Board header Stages | Bots switch (Borca Bots view); absent while task-stages is off. */
 export default function TaskStageBoardViewToggle(): React.JSX.Element | null {

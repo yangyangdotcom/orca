@@ -1,0 +1,6 @@
+/* Borca: the Workspace board covers everything right of the sidebar, including the file pane. */
+[data-workspace-board-sheet] {
+  right: 0 !important;
+  width: auto !important;
+  max-width: none !important;
+}
