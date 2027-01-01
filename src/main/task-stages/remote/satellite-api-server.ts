@@ -119,6 +119,8 @@ export class SatelliteApiServer {
         readBody(req, MAX_BODY_BYTES)
       ))!
     }
+    // Bots only, even for forwarded routes: Ben's admin token never travels through a satellite.
+    await this.identify(req)
     return this.forward(req, method, `${path}${url.search}`)
   }
 
