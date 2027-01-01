@@ -39,6 +39,14 @@ export type SessionPatch = Partial<
   Pick<StoreSession, 'terminal' | 'claudeSessionId' | 'status' | 'closedAt' | 'closeReason'>
 >
 
+const PATCH_KEYS: readonly (keyof SessionPatch)[] = [
+  'terminal',
+  'claudeSessionId',
+  'status',
+  'closedAt',
+  'closeReason'
+]
+
 /** Changes made by Borca itself (terminal exited, Claude session id learned) carry this actor. */
 export const BORCA_SYSTEM_ACTOR = 'borca'
 
@@ -198,9 +206,7 @@ export function patchStoreSession(
   }
   const { task, session } = found
   const updated: StoreSession = { ...session, ...patch }
-  const changed = (Object.keys(patch) as (keyof SessionPatch)[]).filter(
-    (k) => session[k] !== updated[k]
-  )
+  const changed = PATCH_KEYS.filter((k) => k in patch && session[k] !== updated[k])
   if (changed.length === 0) {
     return { file: state.file, events: [], task, session }
   }

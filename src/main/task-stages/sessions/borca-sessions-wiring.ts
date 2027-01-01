@@ -1,11 +1,13 @@
-import { agentHookServer } from '../../agent-hooks/server/agent-hook-server'
-import { mainProcessState } from '../../startup/main-process-state'
 import type { TaskStagesConfig } from '../task-stages-config'
 import type { TaskStoreController } from '../task-store/task-store-controller'
 import { BorcaPingOutbox } from './borca-ping-outbox'
 import { BorcaSessionRuntime, type SessionRuntimeConfig } from './borca-session-runtime'
 import { runtimeConfigOf } from './borca-session-runtime-config'
-import { createOrcaTerminalPort } from './borca-terminal-port-orca'
+import {
+  createOrcaTerminalPort,
+  type AgentRowSource,
+  type OrcaRuntimeRef
+} from './borca-terminal-port-orca'
 import type { BorcaTerminalPort } from './borca-terminal-port'
 
 /**
@@ -29,18 +31,15 @@ export function createBorcaSessions(deps: {
   /** Republish the last snapshot with fresh board data. */
   republish: () => void
   log: (message: string) => void
-  /** Tests inject a fake; the app uses Orca's runtime and agent hook server. */
+  /** Orca's runtime and agent-status store (task-stages-ipc.ts passes the app's). */
+  orca: { runtime: () => OrcaRuntimeRef | null; agentRows: AgentRowSource }
+  /** Tests inject a fake instead of Orca's runtime. */
   port?: BorcaTerminalPort
 }): BorcaSessions {
   // Computed once per config reload: the runtime reads it on every request and poll.
   let current: SessionRuntimeConfig = runtimeConfigOf(null)
   let timer: ReturnType<typeof setTimeout> | null = null
-  const port =
-    deps.port ??
-    createOrcaTerminalPort({
-      runtime: () => mainProcessState.core.runtime,
-      agentRows: agentHookServer
-    })
+  const port = deps.port ?? createOrcaTerminalPort(deps.orca)
   const runtimeConfig = (): SessionRuntimeConfig => current
   const outbox = new BorcaPingOutbox({
     root: () => deps.taskStore().store?.root ?? null,

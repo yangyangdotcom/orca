@@ -19,6 +19,7 @@ import { WebBoardController } from './web-board/web-board-controller'
 import { TaskStoreController } from './task-store/task-store-controller'
 import { taskStoreSyncInput, withTaskStore } from './task-store/task-store-sync'
 import { createBorcaSessions, type BorcaSessions } from './sessions/borca-sessions-wiring'
+import { agentHookServer } from '../agent-hooks/server/agent-hook-server'
 import { registerBorcaDesktopHandlers } from './sessions/borca-desktop-ipc'
 import type { StoreBoardData } from '#shared/task-stages/task-store/task-store-board'
 import { respondHerdrPermission, sendHerdrInput } from './herdr-input-actions'
@@ -83,7 +84,8 @@ function getService(): TaskStagesService {
         publish(lastHerdr)
       }
     },
-    log: (message) => console.warn(message)
+    log: (message) => console.warn(message),
+    orca: { runtime: () => mainProcessState.core.runtime, agentRows: agentHookServer }
   })
   const taskStore = new TaskStoreController({
     profileDir,

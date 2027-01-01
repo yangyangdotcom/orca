@@ -26,6 +26,7 @@ import type {
  */
 
 type Runtime = Pick<OrcaRuntimeService, 'parts'>
+export type OrcaRuntimeRef = Runtime
 
 export type AgentRowSource = {
   getStatusSnapshotForPane(paneKey: string): AgentStatusIpcPayload[]

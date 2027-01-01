@@ -42,6 +42,15 @@ function pingsConfig(over: Record<string, unknown> = {}): BorcaPingsConfig {
   }).pings
 }
 
+const fakeFetch: typeof fetch = async (input, init) => {
+  posts.push({
+    url: String(input),
+    headers: Object.fromEntries(new Headers(init?.headers).entries()),
+    body: String(init?.body)
+  })
+  return new Response('{}', { status })
+}
+
 function outbox(config: BorcaPingsConfig): BorcaPingOutbox {
   return new BorcaPingOutbox({
     root: () => root,
@@ -49,11 +58,7 @@ function outbox(config: BorcaPingsConfig): BorcaPingOutbox {
     registry: (p) => fixtureRegistry(p),
     localMachine: () => 'desktop',
     now: () => clock,
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test double with only the members the code under test calls.
-    fetch: (async (url: string, init: RequestInit) => {
-      posts.push({ url, headers: init.headers as Record<string, string>, body: String(init.body) })
-      return new Response('{}', { status })
-    }) as unknown as typeof fetch
+    fetch: fakeFetch
   })
 }
 
@@ -104,7 +109,7 @@ describe('BorcaPingOutbox', () => {
     expect(posts).toHaveLength(1)
     const post = posts[0]!
     expect(post.url).toBe('https://example.invalid/zhy-ping')
-    const body = JSON.parse(post.body) as Record<string, string>
+    const body: unknown = JSON.parse(post.body)
     expect(body).toMatchObject({
       event: 'stopped',
       mux: 'borca',
@@ -115,7 +120,7 @@ describe('BorcaPingOutbox', () => {
       borca_task: 'ZHY-241',
       borca_bot: 'mayou'
     })
-    const header = post.headers['X-Zhy-Signature']!
+    const header = post.headers['x-zhy-signature']!
     const t = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(header)!
     const expected = createHmac('sha256', 'fixture-secret')
       .update(`${t[1]}.${post.body}`)

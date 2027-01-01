@@ -3,6 +3,7 @@ import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { errorMessage } from '#shared/errors/error-message'
+import { asPlainRecord } from '#shared/validation/plain-record'
 import {
   buildPingPayload,
   signPingBody,
@@ -58,6 +59,27 @@ export function spaceNameOf(
   return local?.space ?? def?.herdrPrefix ?? bot
 }
 
+/** An entry read back from outbox.json; anything malformed or of another project is dropped. */
+function outboxEntryOf(value: unknown, project: string): OutboxEntry[] {
+  const e = asPlainRecord(value)
+  if (!e || e.project !== project || typeof e.body !== 'string' || typeof e.id !== 'string') {
+    return []
+  }
+  const num = (v: unknown, fallback: number): number =>
+    typeof v === 'number' && Number.isFinite(v) ? v : fallback
+  return [
+    {
+      id: e.id,
+      project,
+      body: e.body,
+      attempts: num(e.attempts, 0),
+      nextAt: num(e.nextAt, 0),
+      createdAt: num(e.createdAt, 0),
+      lastError: typeof e.lastError === 'string' ? e.lastError : null
+    }
+  ]
+}
+
 export class BorcaPingOutbox {
   private queues = new Map<string, OutboxEntry[]>()
   private loaded = new Set<string>()
@@ -90,19 +112,8 @@ export class BorcaPingOutbox {
     if (path) {
       try {
         const raw: unknown = JSON.parse(await readFile(path, 'utf8'))
-        const list =
-          raw && typeof raw === 'object' && 'pending' in raw
-            ? (raw as { pending: unknown }).pending
-            : []
-        entries = Array.isArray(list)
-          ? list.filter(
-              (e): e is OutboxEntry =>
-                !!e &&
-                typeof e === 'object' &&
-                typeof (e as OutboxEntry).body === 'string' &&
-                (e as OutboxEntry).project === project
-            )
-          : []
+        const list = asPlainRecord(raw)?.pending
+        entries = Array.isArray(list) ? list.flatMap((e: unknown) => outboxEntryOf(e, project)) : []
       } catch {
         entries = []
       }

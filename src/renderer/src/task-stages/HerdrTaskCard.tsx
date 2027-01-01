@@ -12,7 +12,7 @@ import { HerdrCardLiveLine } from './HerdrCardLiveLine'
 import { documentVisibility, startOutputAutoRefresh } from './herdr-output-auto-refresh'
 import { BorcaTaskDetails, BorcaTaskSummary } from './BorcaTaskCardInfo'
 import { BorcaTaskActions } from './BorcaTaskActions'
-import { isBorcaTab } from '../../../shared/task-stages/sessions/borca-session-tabs'
+import { isBorcaTab } from '#shared/task-stages/sessions/borca-session-tabs'
 
 const STATE_PILL: Record<SessionState, string> = {
   working: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
@@ -291,7 +291,7 @@ export function HerdrTaskCard({
                   {tab.borca ? (
                     <span
                       data-task-stages-backend="borca"
-                      className="shrink-0 rounded border border-sky-500/40 px-1 text-sky-700 dark:text-sky-300"
+                      className="shrink-0 rounded border border-worktree-sidebar-border px-1 font-medium text-foreground"
                     >
                       {t('taskStages.sessions.badge', 'Borca')}
                     </span>
@@ -318,7 +318,7 @@ export function HerdrTaskCard({
                   {t('taskStages.herdrCard.jump', 'Jump')}
                 </button>
                 {tab.state === 'permission' && tab.borca ? (
-                  <span className="text-3xs text-amber-700 dark:text-amber-300">
+                  <span className="text-3xs text-status-warning-text">
                     {t('taskStages.sessions.answerInTerminal', 'Answer it in the terminal (Jump)')}
                   </span>
                 ) : tab.state === 'permission' ? (

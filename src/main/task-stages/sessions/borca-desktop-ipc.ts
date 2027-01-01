@@ -16,7 +16,6 @@ import type {
   HerdrTabReadResult
 } from '#shared/task-stages/task-stages-types'
 import type { TASK_STAGES_IPC_CHANNELS } from '#shared/task-stages/task-stages-api'
-import type { IpcHandleRegistrar } from '../../ipc/lazy-ipc-group'
 import type { TaskStore } from '../task-store/task-store'
 import type { BorcaSessionRuntime } from './borca-session-runtime'
 
@@ -43,10 +42,12 @@ export type BorcaDesktopDeps = {
 
 type Channel = (typeof TASK_STAGES_IPC_CHANNELS)[number]
 
-export function registerBorcaDesktopHandlers(
-  ipc: IpcHandleRegistrar<Channel>,
-  deps: BorcaDesktopDeps
-): void {
+/** The part of Orca's IPC registrar this needs (task-stages-ipc.ts passes its own). */
+export type BorcaIpcRegistrar = {
+  handle(channel: Channel, listener: (event: unknown, ...args: unknown[]) => unknown): void
+}
+
+export function registerBorcaDesktopHandlers(ipc: BorcaIpcRegistrar, deps: BorcaDesktopDeps): void {
   const store = (): TaskStore => {
     const s = deps.store()
     if (!s) {

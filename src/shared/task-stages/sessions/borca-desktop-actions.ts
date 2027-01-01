@@ -1,3 +1,5 @@
+import { asPlainRecord } from '../../validation/plain-record'
+
 /**
  * Arguments of the desktop store buttons (+ New task, Mark done, Assign to bot), checked in main
  * before the store sees them. The store then applies its own rules (known bot, open task, limits).
@@ -21,9 +23,7 @@ const BOT = /^[a-z0-9][a-z0-9_.-]{0,63}$/
 const TASK = /^[A-Za-z][A-Za-z0-9]{1,9}-\d{1,7}$/
 
 function rec(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null
+  return asPlainRecord(value)
 }
 
 function revision(value: unknown): number | null | 'bad' {

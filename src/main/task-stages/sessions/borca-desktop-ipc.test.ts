@@ -8,9 +8,8 @@ import {
   FIXTURE_PROJECTS,
   fixtureRegistry
 } from '#shared/task-stages/task-store/task-store.test-fixture'
-import type { IpcHandleRegistrar } from '../../ipc/lazy-ipc-group'
 import { TaskStore } from '../task-store/task-store'
-import { registerBorcaDesktopHandlers } from './borca-desktop-ipc'
+import { registerBorcaDesktopHandlers, type BorcaIpcRegistrar } from './borca-desktop-ipc'
 
 type Handler = (event: unknown, ...args: unknown[]) => unknown
 
@@ -29,10 +28,11 @@ beforeEach(async () => {
   await opened.open()
   store = opened
   handlers = new Map()
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test double with only the members the code under test calls.
-  const ipc = {
-    handle: (channel: string, fn: Handler) => handlers.set(channel, fn)
-  } as unknown as IpcHandleRegistrar<never>
+  const ipc: BorcaIpcRegistrar = {
+    handle: (channel, fn) => {
+      handlers.set(channel, fn)
+    }
+  }
   registerBorcaDesktopHandlers(ipc, { store: () => store, sessions: () => null })
 })
 
