@@ -38,6 +38,7 @@ import {
 } from './herdr-commands'
 import {
   readOpenDecision,
+  readOrcaWorktreeTask,
   readTaskChecklist,
   type TaskNotesArgs
 } from './task-stages-checklist-files'
@@ -49,6 +50,7 @@ import {
 } from './task-stages-config'
 import { setTaskStagesProfileDir } from './task-stages-claude-account-spawn'
 import { peekTaskRepo, TaskStagesGitLink, type GitRunner } from './task-stages-git-link'
+import { exitedSession, liveSessionFields, LivePollCoalescer } from './task-stages-live-poll'
 
 export const TASK_STAGES_OVERRIDES_FILE = 'task-stages-overrides.json'
 /** A task whose tabs all disappeared stays on the board this long, then is hidden. */
@@ -69,6 +71,11 @@ export type TaskStagesServiceDeps = {
   raise?: (invocation: HerdrInvocation) => Promise<void>
   now?: () => number
   warn?: (message: string) => void
+  /**
+   * Borca live board (task-stages-live.ts): the config after every reload while running, and
+   * null once stop() is called, so the Herdr event stream and the phone board follow it.
+   */
+  onLiveConfig?: (config: TaskStagesConfig | null) => void
 }
 
 /** `hc read --lines` for the card's output view, and the most that is returned to the renderer. */
@@ -115,6 +122,10 @@ export class TaskStagesService {
   /** Terminals in the latest successful Herdr poll and their state: the only input targets. */
   private knownTerminals = new Map<string, SessionState>()
   private readonly gitLink: TaskStagesGitLink
+  // A poll already in flight may have read the terminal before the event: read again after it.
+  private readonly livePoll = new LivePollCoalescer(() =>
+    (this.polling ?? Promise.resolve()).then(() => (this.stopped ? undefined : this.pollNow()))
+  )
 
   constructor(private readonly deps: TaskStagesServiceDeps) {
     // The profile stays active while polling is stopped, so stop() does not clear this.
@@ -155,6 +166,15 @@ export class TaskStagesService {
     if (this.timer) {
       clearTimeout(this.timer)
       this.timer = null
+    }
+    this.livePoll.cancel()
+    this.deps.onLiveConfig?.(null)
+  }
+
+  /** A Herdr event said something changed: poll within ~250 ms, bursts coalesced into one poll. */
+  requestLivePoll(): void {
+    if (!this.stopped) {
+      this.livePoll.request()
     }
   }
 
@@ -328,6 +348,9 @@ export class TaskStagesService {
 
   private async pollOnce(): Promise<void> {
     await this.reloadConfigIfChanged()
+    if (!this.stopped) {
+      this.deps.onLiveConfig?.(this.config)
+    }
     if (!this.config.enabled || !this.config.herdr.enabled) {
       this.knownTerminals.clear()
     }
@@ -339,7 +362,9 @@ export class TaskStagesService {
     const herdrTasks = this.config.herdr.enabled ? await this.readHerdrTasks() : []
     const claimed = new Set(herdrTasks.map((t) => t.worktreeId).filter(Boolean))
     const orcaTasks = await Promise.all(
-      this.worktrees.filter((w) => !claimed.has(w.id)).map((w) => this.readWorktreeTask(w))
+      this.worktrees
+        .filter((w) => !claimed.has(w.id))
+        .map((w) => readOrcaWorktreeTask(this.config, w))
     )
     this.publish({
       enabled: true,
@@ -356,30 +381,6 @@ export class TaskStagesService {
       projectClaudeAccount: this.config.projectClaudeAccount,
       board: this.config.board
     })
-  }
-
-  private async readWorktreeTask(worktree: TaskStagesWorktreeRef): Promise<TaskStageTaskSnapshot> {
-    // Orca worktrees have no game; patterns that need {game} are skipped.
-    const checklist = await readTaskChecklist({
-      config: this.config,
-      game: '',
-      task: worktree.name,
-      worktreePath: worktree.path
-    })
-    return {
-      key: worktree.id,
-      game: '',
-      task: worktree.name,
-      worktreePath: worktree.path,
-      worktreeId: worktree.id,
-      source: 'orca',
-      sessions: [],
-      checklist: checklist?.steps ?? null,
-      checklistSource: checklist ? 'file' : null,
-      openDecisionForBen: false,
-      prMerged: false,
-      hostOnline: true
-    }
   }
 
   private wantsWorkingScreen(terminal: string): boolean {
@@ -476,7 +477,8 @@ export class TaskStagesService {
         role: roleOfTabName(read.tab, this.config.roles),
         state: herdrReadSessionState(read),
         lastActivityAt: this.lastActivityOf(read),
-        ...(read.lastMessage ? { lastMessage: read.lastMessage } : {})
+        ...(read.lastMessage ? { lastMessage: read.lastMessage } : {}),
+        ...liveSessionFields(read)
       }))
       const buildCwds = reads.filter((r) => roleOfTabName(r.tab, this.config.roles) === 'build')
       const cwds = [...buildCwds, ...reads].map((r) => r.cwd)
@@ -542,7 +544,7 @@ export class TaskStagesService {
         ...task,
         hostOnline: online,
         // Offline keeps the last known states so the card stays put; closed tabs read as exited.
-        sessions: online ? task.sessions.map((s) => ({ ...s, state: 'exited' })) : task.sessions
+        sessions: online ? task.sessions.map(exitedSession) : task.sessions
       })
     }
     return out

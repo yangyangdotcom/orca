@@ -44,6 +44,8 @@ export type TaskStagesHerdrConfig = {
   /** Regular-expression sources matched against the screen tail; empty uses the built-ins. */
   permissionPatterns: string[]
   screenLines: number
+  /** Borca live board: run `hc events --json` and re-poll on each change. On unless false. */
+  events: boolean
 }
 
 /** Read-only links from Herdr tasks to local git repos/worktrees (task-stages-git-link.ts). */
@@ -110,7 +112,8 @@ export const DEFAULT_TASK_STAGES_CONFIG: TaskStagesConfig = {
     workItemLinks: {},
     linearTargets: {},
     permissionPatterns: [],
-    screenLines: DEFAULT_HC_READ_LINES
+    screenLines: DEFAULT_HC_READ_LINES,
+    events: true
   },
   git: { enabled: true, repoPaths: {} },
   claudeAccounts: {},
@@ -188,7 +191,8 @@ function normalizeHerdr(value: unknown): TaskStagesHerdrConfig {
     workItemLinks: strMap(raw.workItemLinks),
     linearTargets: parseLinearTargets(raw.linearTargets),
     permissionPatterns: validRegexSources(strList(raw.permissionPatterns, [])),
-    screenLines: intInRange(raw.screenLines, 1, 200, d.screenLines)
+    screenLines: intInRange(raw.screenLines, 1, 200, d.screenLines),
+    events: raw.events !== false
   }
 }
 

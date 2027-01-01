@@ -59,6 +59,14 @@ export function hcReadInvocation(
 }
 
 /**
+ * Borca live board: the one long-running read. Mesh-wide (this machine and every connected one),
+ * one JSON document per line; see herdr-events.ts.
+ */
+export function hcEventsInvocation(settings: HerdrCommandSettings): HerdrInvocation {
+  return withPrefix(settings, settings.hc, ['events', '--json'])
+}
+
+/**
  * User-triggered only (never from polling): moves Herdr's focus to the pane showing `terminal`.
  * Changes which pane is focused but types nothing into any terminal.
  */
@@ -102,7 +110,10 @@ function readOnlyArgv(settings: HerdrCommandSettings, argv: string[]): boolean {
     rest.length === 2 &&
     rest[0] === '--lines' &&
     /^\d+$/.test(rest[1]!)
-  return isLs || isGet || isRead
+  // Subscribes to fact changes; prints, never changes anything (herdr-events.ts).
+  const isEvents =
+    binary === settings.hc && verb === 'events' && argv.length === 3 && argv[2] === '--json'
+  return isLs || isGet || isRead || isEvents
 }
 
 /** The one user-triggered, non-polling shape: `herdr-app do pane.focus --terminal <id>`. */
@@ -175,6 +186,10 @@ export type HerdrTerminalDetail = {
   state: string | null
   statusMs: number | null
   live: boolean
+  /** `status.msg`: what the agent says it is doing right now; null when absent. */
+  statusMsg?: string | null
+  /** `turn`: how many turns the agent has taken; null when absent. */
+  turn?: number | null
 }
 
 type Raw = Record<string, unknown>
@@ -331,7 +346,10 @@ export function isIdlePlainShell(t: HerdrTerminal): boolean {
   return tab === '' || /^\d+$/.test(tab) || tab === t.space.trim().toLowerCase()
 }
 
-/** `hc get <t> --json`: { cwd, state: live|finished, status: { app, state }, status_ms, foreground: { cwd } }. */
+/**
+ * `hc get <t> --json`: { cwd, state: live|finished, status: { app, state, msg }, status_ms, turn,
+ * foreground: { cwd } }.
+ */
 export function parseHcGet(json: unknown): HerdrTerminalDetail {
   const raw = rec(json) ?? {}
   const foreground = rec(raw.foreground)
@@ -342,6 +360,15 @@ export function parseHcGet(json: unknown): HerdrTerminalDetail {
     cwd: optStr(foreground?.cwd) ?? optStr(raw.cwd),
     state: optStr(status?.state),
     statusMs: typeof statusMs === 'number' && Number.isFinite(statusMs) ? statusMs : null,
-    live: raw.state === 'live'
+    live: raw.state === 'live',
+    statusMsg: optStr(status?.msg)?.trim().slice(0, 300) || null,
+    turn: parseHerdrTurn(raw.turn)
   }
+}
+
+/** `turn` is a count; an object form ({ n } / { count } / { index }) is accepted defensively. */
+export function parseHerdrTurn(value: unknown): number | null {
+  const obj = rec(value)
+  const n = obj ? (obj.n ?? obj.count ?? obj.index ?? obj.number) : value
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null
 }

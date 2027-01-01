@@ -152,7 +152,14 @@ describe('herdr bridge parsing', () => {
         status_ms: 5,
         foreground: { cwd: 'C:/y' }
       })
-    ).toEqual({ cwd: 'C:/y', state: 'done', statusMs: 5, live: true })
+    ).toEqual({
+      cwd: 'C:/y',
+      state: 'done',
+      statusMs: 5,
+      live: true,
+      statusMsg: null,
+      turn: null
+    })
     expect(parseHcGet(hcGetT1).cwd).toBe('C:\\Users\\User\\Documents\\DL\\lele-wt')
   })
   it('splits concatenated JSON documents', () => {

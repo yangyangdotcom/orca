@@ -8,6 +8,8 @@ import { HerdrClaudeAccountPicker, HerdrClaudeAccountPill } from './HerdrClaudeA
 import { HerdrLinearIssueCreate } from './HerdrLinearIssueCreate'
 import { TaskStageFlagBadge } from './TaskStageFlagBadge'
 import { TaskStageStepStrip } from './TaskStageStepStrip'
+import { HerdrCardLiveLine } from './HerdrCardLiveLine'
+import { documentVisibility, startOutputAutoRefresh } from './herdr-output-auto-refresh'
 
 const STATE_PILL: Record<SessionState, string> = {
   working: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
@@ -51,17 +53,25 @@ export function HerdrTaskCard({
   const [output, setOutput] = useState<TabOutput | null>(null)
   const [jumpError, setJumpError] = useState<string | null>(null)
   const requestRef = useRef(0)
+  const inFlightRef = useRef(0)
   const tabs = card.tabs
   const showStrip = card.steps !== null && (card.stage === 'build' || card.stage === 'review')
 
-  const load = useCallback((terminal: string) => {
+  /** quiet: a background refresh keeps the shown text (no "Loading…") and skips while busy. */
+  const load = useCallback((terminal: string, quiet = false): Promise<void> => {
+    if (quiet && inFlightRef.current > 0) {
+      return Promise.resolve()
+    }
     const request = (requestRef.current += 1)
-    setOutput({ terminal, status: 'loading' })
+    if (!quiet) {
+      setOutput({ terminal, status: 'loading' })
+    }
     const api = window.api?.taskStages
     const result = api
       ? api.readHerdrTab(terminal)
       : Promise.resolve({ ok: false, output: '', error: 'Herdr is not available' })
-    result
+    inFlightRef.current += 1
+    return result
       .then((res) => {
         // A slower, older read must not overwrite the tab the user switched to.
         if (request !== requestRef.current) {
@@ -79,11 +89,25 @@ export function HerdrTaskCard({
           setOutput({ terminal, status: 'error', message: String(error) })
         }
       })
+      .finally(() => {
+        inFlightRef.current -= 1
+      })
   }, [])
+
+  // Borca live board: keep "Last output" current while the card is open and the window visible.
+  useEffect(() => {
+    if (!expanded || !selected) {
+      return
+    }
+    return startOutputAutoRefresh({
+      refresh: () => load(selected, true),
+      visibility: documentVisibility()
+    })
+  }, [expanded, selected, load])
 
   const select = (terminal: string): void => {
     setSelected(terminal)
-    load(terminal)
+    void load(terminal)
   }
 
   const toggle = (): void => {
@@ -105,7 +129,7 @@ export function HerdrTaskCard({
     const terminal = defaultExpanded ? initialTab(tabs) : null
     if (terminal) {
       setSelected(terminal)
-      load(terminal)
+      void load(terminal)
     }
     return () => {
       requestRef.current += 1
@@ -174,6 +198,7 @@ export function HerdrTaskCard({
           </span>
           {!expanded ? <HerdrClaudeAccountPill card={card} /> : null}
         </span>
+        <HerdrCardLiveLine tabs={tabs} steps={card.steps} showSteps={!showStrip} />
         {!expanded && (card.repo || card.pr) ? (
           <span className="-mt-1 block px-2.5 pb-1.5">
             <HerdrRepoPrLine repo={card.repo} pr={card.pr} />
@@ -253,7 +278,7 @@ export function HerdrTaskCard({
                 <span>{t('taskStages.herdrCard.output', 'Last output')}</span>
                 <button
                   type="button"
-                  onClick={() => load(selected)}
+                  onClick={() => void load(selected)}
                   disabled={current?.status === 'loading'}
                   className="cursor-pointer rounded px-1 hover:bg-foreground/8 disabled:cursor-default disabled:opacity-50"
                 >
@@ -279,7 +304,7 @@ export function HerdrTaskCard({
                 key={selected}
                 terminal={selected}
                 tabName={tabs.find((tab) => tab.terminal === selected)?.tab ?? selected}
-                onSent={() => load(selected)}
+                onSent={() => void load(selected)}
               />
             </div>
           ) : null}

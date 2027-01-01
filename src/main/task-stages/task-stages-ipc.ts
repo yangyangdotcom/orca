@@ -1,3 +1,4 @@
+import { app } from 'electron'
 import type { IpcHandleRegistrar } from '../ipc/lazy-ipc-group'
 import {
   TASK_STAGES_CHANGED_CHANNEL,
@@ -9,6 +10,7 @@ import { broadcastToAllWindows } from '../host/full-window-broadcast-port'
 import { ensureActiveOrcaProfile } from '../orca-profiles/profile-index-store'
 import { mainProcessState } from '../startup/main-process-state'
 import { TaskStagesService } from './task-stages-service'
+import { TaskStagesLive } from './task-stages-live'
 import { respondHerdrPermission, sendHerdrInput } from './herdr-input-actions'
 import { isHerdrPermissionDecision, parseSendHerdrInputArgs } from './herdr-input-commands'
 import { parseProjectClaudeAccountUpdate } from '../../shared/task-stages/task-stages-claude-account'
@@ -36,13 +38,30 @@ function activeProfileDirectory(): string {
 }
 
 function getService(): TaskStagesService {
-  service ??= new TaskStagesService({
-    profileDir: activeProfileDirectory(),
-    broadcast: (snapshot) => broadcastToAllWindows(TASK_STAGES_CHANGED_CHANNEL, snapshot),
-    writeFile: (path, contents) => writeFileAtomically(path, contents),
-    warn: (message) => console.warn(message)
+  if (service) {
+    return service
+  }
+  // Borca live board: the Herdr event stream follows the service's config and dies with the app.
+  const live = new TaskStagesLive({
+    requestPoll: () => service?.requestLivePoll(),
+    log: (message) => console.warn(message)
   })
-  return service
+  const created = new TaskStagesService({
+    profileDir: activeProfileDirectory(),
+    broadcast: (snapshot) => {
+      broadcastToAllWindows(TASK_STAGES_CHANGED_CHANNEL, snapshot)
+      live.onSnapshot(snapshot)
+    },
+    writeFile: (path, contents) => writeFileAtomically(path, contents),
+    warn: (message) => console.warn(message),
+    onLiveConfig: (config) => live.onConfig(config)
+  })
+  service = created
+  app.once('will-quit', () => {
+    created.stop()
+    live.dispose()
+  })
+  return created
 }
 
 const isShortString = (value: unknown, max = MAX_KEY_LENGTH): value is string =>

@@ -154,7 +154,10 @@ export function computeTaskStageCard(args: {
       tab: s.name,
       role: s.role,
       state: s.state,
-      ...(s.lastMessage ? { lastMessage: s.lastMessage.slice(0, 500) } : {})
+      ...(s.lastMessage ? { lastMessage: s.lastMessage.slice(0, 500) } : {}),
+      ...(s.activity ? { activity: s.activity.slice(0, 200) } : {}),
+      ...(s.stateSince !== undefined ? { stateSince: s.stateSince } : {}),
+      ...(s.turns !== undefined ? { turns: s.turns } : {})
     })),
     stage: decision.stage,
     reason: decision.reason,

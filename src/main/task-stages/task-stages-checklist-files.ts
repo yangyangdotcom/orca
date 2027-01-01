@@ -1,7 +1,11 @@
 import { readFile, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { parseBuildChecklist } from '../../shared/task-stages/task-stages-checklist'
-import type { ChecklistStep } from '../../shared/task-stages/task-stages-types'
+import type {
+  ChecklistStep,
+  TaskStageTaskSnapshot,
+  TaskStagesWorktreeRef
+} from '../../shared/task-stages/task-stages-types'
 import type { TaskStagesConfig } from './task-stages-config'
 
 const MAX_NOTES_FILE_BYTES = 256 * 1024
@@ -142,4 +146,32 @@ export async function readOpenDecision(
     }
   }
   return false
+}
+
+/** An Orca worktree no Herdr task claimed: a card with its checklist file and no sessions. */
+export async function readOrcaWorktreeTask(
+  config: TaskStagesConfig,
+  worktree: TaskStagesWorktreeRef
+): Promise<TaskStageTaskSnapshot> {
+  // Orca worktrees have no game; patterns that need {game} are skipped.
+  const checklist = await readTaskChecklist({
+    config,
+    game: '',
+    task: worktree.name,
+    worktreePath: worktree.path
+  })
+  return {
+    key: worktree.id,
+    game: '',
+    task: worktree.name,
+    worktreePath: worktree.path,
+    worktreeId: worktree.id,
+    source: 'orca',
+    sessions: [],
+    checklist: checklist?.steps ?? null,
+    checklistSource: checklist ? 'file' : null,
+    openDecisionForBen: false,
+    prMerged: false,
+    hostOnline: true
+  }
 }

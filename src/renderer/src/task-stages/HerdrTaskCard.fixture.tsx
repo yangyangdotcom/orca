@@ -10,7 +10,15 @@ const base: TaskStageCardModel = {
   task: 'stats-sx-gap',
   tabNames: ['xiaoyao-stats-sx-gap', 'xiaoyao-stats-sx-gap-review'],
   tabs: [
-    { terminal: 't45', tab: 'xiaoyao-stats-sx-gap', role: 'build', state: 'working' },
+    {
+      terminal: 't45',
+      tab: 'xiaoyao-stats-sx-gap',
+      role: 'build',
+      state: 'working',
+      activity: 'Editing src/stats/sx-gap.ts',
+      stateSince: Date.now() - 185_000,
+      turns: 12
+    },
     {
       terminal: 'mac-mini/t6',
       tab: 'xiaoyao-stats-sx-gap-review',

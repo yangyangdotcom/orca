@@ -16,6 +16,12 @@ export type TaskStageSession = {
   state: SessionState
   lastActivityAt: number | null
   lastMessage?: string
+  /** Herdr `status.msg`: what the agent is doing right now (live board). */
+  activity?: string
+  /** Herdr `status_ms`: when the terminal entered its current state (epoch ms). */
+  stateSince?: number
+  /** Herdr `turn`: turns the agent has taken so far. */
+  turns?: number
 }
 
 export type TaskStageTaskSnapshot = {
@@ -159,6 +165,10 @@ export type HerdrTabSummary = {
   role: SessionRole
   state: SessionState
   lastMessage?: string
+  /** Live board extras copied from TaskStageSession (Herdr only). */
+  activity?: string
+  stateSince?: number
+  turns?: number
 }
 
 export type HerdrTabReadResult = { ok: boolean; output: string; error?: string }
