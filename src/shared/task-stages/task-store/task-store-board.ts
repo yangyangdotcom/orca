@@ -6,10 +6,12 @@ import { DEFAULT_LEAD_BOTS } from './task-store-registry'
 import type {
   ProjectTaskFile,
   StoreRegistry,
+  StoreSession,
   StoreTask,
   StoreTaskStage,
   StoreTaskState
 } from './task-store-types'
+import type { BorcaSessionLiveState } from '../sessions/borca-session-gate'
 
 /**
  * What the boards show from the task store (docs/borca-task-store.md, "Board"). Main builds a
@@ -24,6 +26,30 @@ export type StoreBoardLink = {
   terminal: string
   tab: string | null
   role: string | null
+}
+
+/** Live facts of one Borca-managed session, kept in memory by the session runtime. */
+export type StoreSessionLive = {
+  state: BorcaSessionLiveState
+  /** What Claude is doing now ("Edit src/app.ts"), when a hook said so. */
+  activity: string | null
+  /** When the session entered its current state (epoch ms). */
+  stateSince: number | null
+  lastMessage: string | null
+}
+
+/** A Borca-managed session as the boards show it, beside the task's Herdr tabs. */
+export type StoreBoardSession = {
+  id: string
+  backend: 'borca'
+  title: string
+  role: string
+  machine: string
+  bot: string
+  status: StoreSession['status']
+  terminal: string | null
+  startedAt: number
+  live: StoreSessionLive
 }
 
 export type StoreBoardTask = {
@@ -42,6 +68,8 @@ export type StoreBoardTask = {
   prs: string[]
   aliases: string[]
   links: StoreBoardLink[]
+  /** Open (starting or running) Borca-managed sessions; absent when there are none. */
+  sessions?: StoreBoardSession[]
   createdAt: number
   updatedAt: number
   closedAt: number | null
@@ -49,6 +77,42 @@ export type StoreBoardTask = {
   revision: number
   /** The Linear key this task was imported from, if any. */
   importedFrom: string | null
+}
+
+/** Live state of a session by id; null while the runtime has not seen it (e.g. just restarted). */
+export type SessionLiveLookup = (sessionId: string) => StoreSessionLive | null
+
+const UNKNOWN_LIVE: StoreSessionLive = {
+  state: 'unknown',
+  activity: null,
+  stateSince: null,
+  lastMessage: null
+}
+
+function boardSessions(
+  task: StoreTask,
+  live: SessionLiveLookup | undefined
+): StoreBoardSession[] | undefined {
+  const open = (task.sessions ?? []).filter(
+    (s) => s.status === 'starting' || s.status === 'running'
+  )
+  if (open.length === 0) {
+    return undefined
+  }
+  return open.map((s) => ({
+    id: s.id,
+    backend: 'borca',
+    title: s.title,
+    role: s.role,
+    machine: s.machine,
+    bot: s.bot,
+    status: s.status,
+    terminal: s.terminal,
+    startedAt: ms(s.startedAt) ?? 0,
+    live:
+      live?.(s.id) ??
+      (s.status === 'starting' ? { ...UNKNOWN_LIVE, state: 'starting' } : UNKNOWN_LIVE)
+  }))
 }
 
 export type StoreHistoryEntry = {
@@ -71,6 +135,8 @@ export type StoreBoardProject = {
   /** Why the project's store could not be read; its board falls back to Herdr cards. */
   error?: string
   leadBot: string | null
+  /** Bot ids of the project's registry.json (for "Assign to bot"); absent when unavailable. */
+  bots?: string[]
   open: StoreBoardTask[]
   history: StoreHistoryEntry[]
 }
@@ -89,7 +155,16 @@ const ms = (iso: string | null): number | null => {
 }
 
 export function storeBoardTask(task: StoreTask): StoreBoardTask {
+  return storeBoardTaskLive(task, undefined)
+}
+
+/** The board copy of a task with the live state of its Borca sessions. */
+export function storeBoardTaskLive(
+  task: StoreTask,
+  live: SessionLiveLookup | undefined
+): StoreBoardTask {
   const last = task.notes.at(-1) ?? null
+  const sessions = boardSessions(task, live)
   return {
     id: task.id,
     project: task.project,
@@ -118,6 +193,7 @@ export function storeBoardTask(task: StoreTask): StoreBoardTask {
       tab: l.tab,
       role: l.role
     })),
+    ...(sessions ? { sessions } : {}),
     createdAt: ms(task.createdAt) ?? 0,
     updatedAt: ms(task.updatedAt) ?? 0,
     closedAt: ms(task.closedAt),
@@ -149,14 +225,16 @@ function byClosedDesc(a: StoreHistoryEntry, b: StoreHistoryEntry): number {
 
 export function storeBoardProject(
   registry: StoreRegistry,
-  file: ProjectTaskFile
+  file: ProjectTaskFile,
+  live?: SessionLiveLookup
 ): StoreBoardProject {
   return {
     project: registry.project.id,
     name: registry.project.name,
     status: 'ok',
     leadBot: registry.project.leadBot,
-    open: file.tasks.filter((t) => t.state === 'open').map(storeBoardTask),
+    bots: registry.bots.map((b) => b.id),
+    open: file.tasks.filter((t) => t.state === 'open').map((t) => storeBoardTaskLive(t, live)),
     history: file.tasks
       .filter((t) => t.state !== 'open')
       .map(historyEntry)

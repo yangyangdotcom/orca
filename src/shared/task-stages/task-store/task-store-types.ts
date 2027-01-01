@@ -35,6 +35,40 @@ export type StoreHerdrLink = {
   by: string
 }
 
+/**
+ * A Claude session Borca started for this task in one of its own terminals
+ * (docs/borca-terminals-pilot.md). Herdr tabs stay plain links (StoreHerdrLink): Borca never starts
+ * or types into those. The id is "<task>-s<n>" and is never reused within the task.
+ */
+export type StoreSession = {
+  id: string
+  /** Always "borca" for now; a recorded backend never changes. */
+  backend: 'borca'
+  /** Machine the terminal runs on (the Borca host's machine name). */
+  machine: string
+  /** Terminal title "<task>-<bot>-<slug>-<role>", e.g. ZHY-241-mayou-brade-client. */
+  title: string
+  role: string
+  /** The bot whose lane and ping route the session belongs to (the task owner at start). */
+  bot: string
+  cwd: string
+  model: string | null
+  /** claudeAccounts key the session was started under (a reference, never a credential). */
+  account: string
+  /** Idempotency key of the start request. */
+  key: string
+  /** Orca terminal handle, once the terminal exists. */
+  terminal: string | null
+  /** Claude's own session id, once a hook reported it (for resume). */
+  claudeSessionId: string | null
+  status: 'starting' | 'running' | 'closed' | 'failed'
+  startedAt: string
+  closedAt: string | null
+  /** Why it closed or failed ("closed by bot:mayou", "terminal exited", an error). */
+  closeReason: string | null
+  by: string
+}
+
 /** Where an imported task came from; the import is idempotent by workspace + issue id. */
 export type StoreTaskImport = {
   source: 'linear'
@@ -69,6 +103,8 @@ export type StoreTask = {
   /** Other keys that resolve to this task, e.g. an old Linear key that differs from the id. */
   aliases: string[]
   links: StoreHerdrLink[]
+  /** Borca-managed sessions (absent in files written before Phase 3, which means none). */
+  sessions?: StoreSession[]
   createdAt: string
   updatedAt: string
   closedAt: string | null
@@ -103,6 +139,9 @@ export type StoreEventType =
   | 'unlinked'
   | 'imported'
   | 'import-updated'
+  | 'session-started'
+  | 'session-updated'
+  | 'session-closed'
 
 /**
  * One line of events.jsonl. `after` is the whole task after the change, so replaying an event
@@ -160,6 +199,8 @@ export type StoreErrorCode =
   | 'key-conflict'
   | 'unavailable'
   | 'too-large'
+  | 'refused'
+  | 'use-herdr'
 
 export class TaskStoreError extends Error {
   constructor(
@@ -186,7 +227,9 @@ export const STORE_ERROR_STATUS: Record<StoreErrorCode, number> = {
   'invalid-state': 409,
   'key-conflict': 409,
   'too-large': 413,
-  unavailable: 503
+  unavailable: 503,
+  refused: 409,
+  'use-herdr': 409
 }
 
 /** Size limits, in characters (UTF-16), checked before anything is written. */
@@ -201,5 +244,7 @@ export const STORE_LIMITS = {
   notesPerTask: 2_000,
   prsPerTask: 50,
   linksPerTask: 32,
-  aliasesPerTask: 20
+  aliasesPerTask: 20,
+  sessionsPerTask: 50,
+  sendText: 20_000
 } as const
