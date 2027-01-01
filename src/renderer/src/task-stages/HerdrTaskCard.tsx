@@ -12,6 +12,8 @@ import { HerdrCardLiveLine } from './HerdrCardLiveLine'
 import { documentVisibility, startOutputAutoRefresh } from './herdr-output-auto-refresh'
 import { BorcaTaskDetails, BorcaTaskSummary } from './BorcaTaskCardInfo'
 import { BorcaTaskActions } from './BorcaTaskActions'
+import { useBorcaTaskStoreOn } from './use-borca-task-providers'
+import { useTaskStagesStore } from './task-stages-store'
 import { isBorcaTab } from '#shared/task-stages/sessions/borca-session-tabs'
 
 const STATE_PILL: Record<SessionState, string> = {
@@ -64,6 +66,9 @@ export function HerdrTaskCard({
 }): React.JSX.Element {
   const t = useTranslate()
   const panelId = useId()
+  // Linear creation is retired while the Borca store is on (spec 5.3); a satellite's mirror is read-only.
+  const storeOn = useBorcaTaskStoreOn()
+  const mirror = useTaskStagesStore((s) => Boolean(s.snapshot?.taskStore?.mirror))
   const [expanded, setExpanded] = useState(defaultExpanded)
   const [selected, setSelected] = useState<string | null>(null)
   const [output, setOutput] = useState<TabOutput | null>(null)
@@ -268,9 +273,9 @@ export function HerdrTaskCard({
             </div>
           ) : null}
           {store ? <BorcaTaskDetails task={store} /> : null}
-          {store ? <BorcaTaskActions task={store} /> : null}
+          {store && !mirror ? <BorcaTaskActions task={store} /> : null}
           <HerdrClaudeAccountPicker card={card} />
-          {linearCreate && !store ? <HerdrLinearIssueCreate card={card} /> : null}
+          {linearCreate && !store && !storeOn ? <HerdrLinearIssueCreate card={card} /> : null}
           <ul className="space-y-0.5">
             {tabs.map((tab) => (
               <li

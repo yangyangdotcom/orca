@@ -31,6 +31,7 @@ import {
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import { getTaskPageRepoSourceContext } from '../../lib/work-items/task-repo-source-context'
+import { useBorcaVisibleTaskProviders } from '@/task-stages/use-borca-task-providers'
 
 const readLocalizedOptions = () => ({
   sourceOptions: getSourceOptions(),
@@ -136,7 +137,7 @@ export function useTaskPageRepoSelection(
     [settings?.visibleTaskProviders]
   )
   const defaultTaskSource = settings?.defaultTaskSource ?? 'github'
-  const visibleTaskProviders = useMemo(
+  const upstreamVisibleTaskProviders = useMemo(
     () =>
       restoreAvailableDefaultTaskProvider(
         preferredVisibleTaskProviders,
@@ -154,6 +155,8 @@ export function useTaskPageRepoSelection(
       preflightStatus?.glab?.installed
     ]
   )
+  // Borca: no Linear source while the Borca task store is on (reversible; settings untouched).
+  const visibleTaskProviders = useBorcaVisibleTaskProviders(upstreamVisibleTaskProviders)
   const localizedOptions = recomputeOn([languageRevision], readLocalizedOptions)
   const { sourceOptions } = localizedOptions
   const visibleSourceOptions = useMemo(
