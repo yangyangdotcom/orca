@@ -1,0 +1,316 @@
+# Borca rollout: sessions and the single task list on every bot (Phase 4)
+
+Phase 4 of the bot-centric board (spec `bot-centric-board-spec.md`, sections 1.3, 2, 3.3, 4, 5.3, 6 and "Phase 4"). Every bot can start its Claude sessions in Borca and keep its tasks in the one Borca task store on DESKTOP-DR4BFHS. Herdr stays installed and is the fallback.
+
+- **Everything new is off by default.** A Borca whose `task-stages.json` has no `taskStore.satellites`, no `taskStore.central`, no new `claudeAccounts` fields and no new `sessions.bots` entries behaves exactly as borca.12 (the DR4BFHS Mayou pilot included).
+- **One store, one writer.** The Borca on DR4BFHS keeps the store and makes every task id and session id. The Borcas on the mac-mini and the MacBook are **satellites**: they keep no store, send every task write and session record to DR4BFHS over Tailscale, and run their own sessions locally.
+- **Zero lock-in** is unchanged: no hooks, no cswap, no change to `~/.claude` except the opt-in `--trust-folder` write (below), no repo or worktree is created, checked out or removed, Herdr is never driven by Borca.
+
+Related: [borca-task-store.md](borca-task-store.md) (tasks, tokens, API), [borca-terminals-pilot.md](borca-terminals-pilot.md) (sessions), [borca-fallback.md](borca-fallback.md) (quit, uninstall), [borca-bots-view.md](borca-bots-view.md) (board).
+
+## Design
+
+### Remote store
+
+Chosen: **the satellite's local task API forwards, sessions run where they start.**
+
+| Request from a bot on a satellite                                        | Where it runs                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `whoami`, `start`, `get`, `list`, `update`, `link`, `close`, `events`, … | Passed unchanged to DR4BFHS with the **bot's own token**; DR4BFHS enforces the bot's scope exactly as for a bot on the desktop.                                                                                                                      |
+| `session start`                                                          | The satellite checks its own policy (machine, folder, account, model), asks DR4BFHS to **reserve** the record (DR4BFHS makes the id `<task>-s<n>` and records the satellite's machine), starts the terminal locally, then sends the terminal handle. |
+| `session read / send / wait / close / get / list`, `session backend`     | On the satellite that owns the terminal.                                                                                                                                                                                                             |
+
+- The satellite authenticates itself with a **machine token** (`tokens/machines/<machine>.token` on DR4BFHS). It can only read a mirror of the projects its machine serves, reserve records for bots of those projects (always on its own machine), update its own sessions' records (terminal, status, Claude session id, folder trust; never a task; never reopening a closed record) and report their live state. A machine token is never accepted as a bot or admin token, and bot tokens are never accepted on the machine routes.
+- The bot's token is checked with DR4BFHS (`/v1/whoami`) and remembered for 5 minutes; with DR4BFHS away, a token it accepted in the last 24 hours still works for **this machine's running sessions** (read, send, wait, close). Ben's admin token is never accepted on a satellite.
+- **Sessions are driven on the machine that owns them.** DR4BFHS does not reach into satellites. `read/send/wait/close` of another machine's session answers **exit 12** (`wrong-machine`, nothing done) and names the machine. `session get` and `session list` work anywhere (with the last reported state).
+- Ids never collide: DR4BFHS is the only place that makes task and session ids; a satellite that cannot reach it starts nothing.
+
+### When DR4BFHS is unreachable
+
+| Situation on a satellite            | What happens                                                                                                                                                                                                                          |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| task command (`start`, `update`, …) | **Exit 11** `central-unreachable`. The message says whether nothing was recorded (no connection made) or it may have been (reply lost: run `get`/`list` when back; `start` with the same `--key` is always safe). Never invent an id. |
+| `session start`                     | **Exit 11**, and **nothing was started on this machine** (the check comes before any terminal). If the reservation reply was lost, the record is marked `failed` ("nothing was started on <machine>") once DR4BFHS is back.           |
+| a session already running here      | Keeps working: read, send, wait, close. Its record changes (exit, close, Claude session id) are **queued** in `<store>/central-pending.json` and replayed in order once DR4BFHS answers; replay is idempotent.                        |
+| the board                           | Shows the last mirror (saved in `<store>/central-mirror.json`, so it survives a restart), marked **stale since <time>**, with the number of queued changes.                                                                           |
+
+There is no second store and no local id: a satellite never writes tasks of its own.
+
+### Board on each machine
+
+- **DR4BFHS:** the store, all projects, sessions of every machine. A satellite's session shows its reported state; when the satellite stops reporting for 30 s it shows **offline** with its last state ("mac-mini offline; last working"), never idle or finished. The header lists each satellite: `mac-mini ● 1 session(s)` or `macbook offline since <time>`.
+- **Satellites:** a **read-only mirror** of the projects that machine serves (mac-mini: zhy; MacBook: Duricor, Ditlo, Whippets). Header: "Mirror of the central store (<url>), read-only · synced <time>", amber "stale since <time>" while DR4BFHS is away. **+ New task**, **Mark done** and **Assign to bot** are off on a mirror. Jump and Reply still work for sessions running on that machine.
+- **Phone board:** store cards list their Borca sessions (title, **Borca** badge, exact live state, machine), read-only. A session on a prompt (trust included) puts the card in Needs you.
+
+### Trust prompt
+
+- Claude asks "Trust this folder?" the first time an account starts in a folder. Borca now reports it as its own state **`trust`** (it was `permission` in the borca.12 smoke). `session get/read/wait` carry `blocked: {reason: "trust", message}` and the text output prints `blocked: trust — …`. `send` and `close` refuse with reason `trust` (exit 7, nothing typed). `wait` stops on it like any blocked state. The board shows "Claude asks whether to trust this folder: answer it in the terminal (Jump). Bots never answer it." The bot is pinged (needs-input, "tell Ben").
+- **Ben answers trust prompts; bots never do.**
+- **`--trust-folder` (opt-in)** on `session start` pre-trusts exactly the `--cwd` the bot passed, through Orca's own Claude trust writer (config-file lock, atomic replace, sets only `projects[<folder>].hasTrustDialogAccepted`), in the Claude config file of **the project's account on this machine** (the folder account's `.claude.json`, or `~/.claude.json` for the default login). It is refused (exit 5, `trust-not-allowed`, nothing recorded or started) unless the real cwd is **strictly inside** the project's roots on this machine, or in a folder a `name*` root matches, and is not a home folder or a parent of one: Claude extends trust to every folder below, so a root is never trusted. The write is recorded on the session (`folderTrust`: folder, account, config file, outcome, actor) and so appears in the task's events. If the write does not take, the session still starts with a warning and Claude shows its prompt (state `trust`).
+  - Why it is safe enough to offer: it is the same entry Claude writes when Ben clicks "Yes, I trust this folder", through the writer Orca already uses for its own panes, limited to one folder that passed the launch checks, and never another account's file. Residual risk: Claude does not take Orca's lock, so a Claude process writing the same file at the same instant can lose one of the two writes (at worst the prompt shows again).
+
+### Claude accounts
+
+Each machine has its own `task-stages.json`, so "the zhy account folder differs between DR4BFHS and the mac-mini" needs no new schema: each machine names its own folder. New, session-only fields on `claudeAccounts` entries (routing and the account picker ignore them):
+
+| Field             | Meaning                                                                                                                                                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `configDir`       | Absolute folder Claude runs with (`CLAUDE_CONFIG_DIR`). Must exist, else every start is refused.                                                                                                                                           |
+| `"default": true` | Instead of `configDir`: the default `~/.claude` login, the one cswap switches. Borca sets no `CLAUDE_CONFIG_DIR` and removes an inherited one. Requires `email`.                                                                           |
+| `email`           | The login Borca expects. Before every start it reads `oauthAccount.emailAddress` from that account's Claude config (never credentials) and refuses on a mismatch or no login. Required for a default account (cswap may have switched it). |
+| `projects`        | Projects this account may serve. A Duricor task on the personal account, or a Ditlo/Whippets task on the Duricor account, is refused.                                                                                                      |
+
+Also refused: two accounts on one folder (or two default logins), an Orca-managed Claude account selected in Orca (as in borca.12), for a default-login account also any `CLAUDE_CONFIG_DIR` in Orca's own host account env (a real-path test found Orca merges it into a launch that sets none; a folder account's own value still wins, as before), a `projectClaudeAccount` mapping to another folder. Never a fallback to Default; Borca never runs cswap.
+
+Roots may end in `name*`: `/Users/bnai/Documents/duricor*` allows the folders of `Documents` starting with `duricor` and what is inside them, never `Documents` itself. That keeps projects that share a parent folder apart.
+
+## Config per machine
+
+The blocks below are the ones the tests start sessions with (`src/main/task-stages/sessions/borca-rollout-configs.test-support.ts`, with the placeholders filled by fictional folders). Merge them into the machine's existing `task-stages.json` (top-level `"enabled": true` is required; keep every other key). Placeholders in `<…>` must be replaced; only **paths** to token files go in config, never a token.
+
+### DESKTOP-DR4BFHS (Windows, central store)
+
+```json
+"taskStore": {
+  "enabled": true,
+  "api": { "tailscale": true },
+  "satellites": {
+    "mac-mini": { "projects": ["zhy"] },
+    "macbook": { "projects": ["duricor", "ditlo", "whippets"] }
+  }
+},
+"claudeAccounts": {
+  "zhy": {
+    "label": "zhy",
+    "configDir": "C:/Users/User/.claude-swap-backup/sessions/<zhy account folder: keep the value already in this config>",
+    "projects": ["zhy"]
+  }
+},
+"sessions": {
+  "enabled": true,
+  "machine": "desktop",
+  "bots": {
+    "mayou": "borca", "fanqie": "borca", "xiaoyao": "borca",
+    "zhangxin": "borca", "lele": "borca", "jinbaolai": "borca"
+  },
+  "projects": {
+    "zhy": {
+      "machines": ["desktop", "mac-mini"],
+      "roots": { "desktop": ["C:/Users/User/Documents/DL"] },
+      "claudeAccount": "zhy",
+      "models": ["opus", "fable"]
+    }
+  }
+}
+```
+
+- `api.tailscale: true` is new for DR4BFHS: the API then also listens on its Tailscale IPv4 (100.64.0.0/10), port 6791. Admin stays 127.0.0.1-only. Allow TCP 6791 on the Tailscale interface in Windows Firewall if Windows asks.
+- `satellites` makes Borca write `tokens/machines/mac-mini.token` and `tokens/machines/macbook.token` in `%APPDATA%\borca\profiles\<profile>\borca-tasks\` on the next config reload.
+- Fanqie, Xiaoyao, Zhangxin, Lele and jinbaolai use the same zhy policy as Mayou (tested for each: folder inside `DL`, zhy account folder, no other account). Roll out one bot at a time by adding it to `sessions.bots`; a bot not listed keeps Herdr.
+- `@zhy` and `@zhy Vision` are **not** listed here: their sessions run on the mac-mini.
+
+### mac-mini (macOS, user `mac2.02`, satellite)
+
+Borca is not installed on the mac-mini today: install the signed Borca (Ben). Sessions need the Borca app running (its terminal runtime); `orca serve` alone is not enough.
+
+```json
+"taskStore": {
+  "enabled": true,
+  "central": {
+    "url": "http://<DR4BFHS Tailscale IPv4>:6791",
+    "tokenFile": "/Users/mac2.02/.borca/mac-mini.machine.token"
+  }
+},
+"claudeAccounts": {
+  "zhy": { "label": "zhy", "configDir": "<mac-mini zhy account folder>", "projects": ["zhy"] }
+},
+"sessions": {
+  "enabled": true,
+  "machine": "mac-mini",
+  "bots": { "zhy": "borca", "vision": "borca" },
+  "projects": {
+    "zhy": {
+      "machines": ["desktop", "mac-mini"],
+      "roots": { "mac-mini": ["/Users/mac2.02/Documents/zhy", "/Users/mac2.02/Documents/DL"] },
+      "claudeAccount": "zhy",
+      "models": ["opus", "fable"]
+    }
+  }
+}
+```
+
+- If the mac-mini's zhy login is the default `~/.claude` (cswap) rather than a folder, use `"zhy": { "label": "zhy", "default": true, "email": "<zhy login e-mail>", "projects": ["zhy"] }` instead.
+- `taskStore.central.pollSeconds` (default 5, 2–300) sets how often the mirror refreshes and live states are reported.
+- The local task API listens on `127.0.0.1:6791` only and writes `api.json` in the local store folder, so the CLI finds it without `--url`.
+
+### MacBook (macOS arm64, user `bnai`, satellite)
+
+Borca borca.8 is installed; update it to the Phase 4 build first (Ben).
+
+```json
+"taskStore": {
+  "enabled": true,
+  "central": {
+    "url": "http://<DR4BFHS Tailscale IPv4>:6791",
+    "tokenFile": "/Users/bnai/.borca/macbook.machine.token"
+  }
+},
+"claudeAccounts": {
+  "duricor": {
+    "label": "duricor",
+    "configDir": "<DURICOR CLAUDE_CONFIG_DIR — Ben must supply the real folder; none was found on the MacBook>",
+    "projects": ["duricor"]
+  },
+  "personal": {
+    "label": "personal",
+    "default": true,
+    "email": "<personal Claude login e-mail>",
+    "projects": ["ditlo", "whippets"]
+  }
+},
+"sessions": {
+  "enabled": true,
+  "machine": "macbook",
+  "bots": { "duricor": "borca", "ditlo": "borca", "whippets": "borca" },
+  "projects": {
+    "duricor": {
+      "machines": ["macbook"],
+      "roots": { "macbook": ["/Users/bnai/Documents/duricor*"] },
+      "claudeAccount": "duricor",
+      "models": ["opus", "fable"]
+    },
+    "ditlo": {
+      "machines": ["macbook"],
+      "roots": { "macbook": ["/Users/bnai/Documents/ditlo*"] },
+      "claudeAccount": "personal",
+      "models": ["opus", "fable"]
+    },
+    "whippets": {
+      "machines": ["macbook"],
+      "roots": { "macbook": ["/Users/bnai/Documents/whippets*"] },
+      "claudeAccount": "personal",
+      "models": ["opus", "fable"]
+    }
+  }
+}
+```
+
+- **The Duricor folder is a placeholder.** Until Ben supplies it (and the folder exists and is signed in to the Duricor account), every Duricor start is refused with `account-refused`; Duricor keeps Herdr. If Duricor is in fact used through cswap on the default `~/.claude`, it cannot share that login with Ditlo/Whippets: Borca refuses two default accounts. Give Duricor its own folder.
+- The personal account is the default `~/.claude` login. If cswap has switched it to another account, Ditlo and Whippets starts are refused ("signed in to another Claude account"); switch back yourself, Borca never does.
+- No `zhy` policy on the MacBook: zhy bots never run there (and the MacBook mirror holds no zhy data).
+- Models: the same `opus`/`fable` labels as zhy; change per project if Duricor/Ditlo/Whippets use others.
+
+### Tokens to copy (Ben)
+
+From DR4BFHS `%APPDATA%\borca\profiles\<profile>\borca-tasks\tokens\` to each machine, outside any repo (for example `~/.borca/`, `chmod 700 ~/.borca`, `chmod 600` each file):
+
+| Machine  | Machine token                                        | Bot tokens                                                      |
+| -------- | ---------------------------------------------------- | --------------------------------------------------------------- |
+| mac-mini | `machines\mac-mini.token` → `mac-mini.machine.token` | `bots\zhy.token`, `bots\vision.token`                           |
+| MacBook  | `machines\macbook.token` → `macbook.machine.token`   | `bots\duricor.token`, `bots\ditlo.token`, `bots\whippets.token` |
+
+Desktop bots keep using the token files in the store folder (the CLI's default). Rotate a token by deleting it on DR4BFHS (a new one is written on the next reload) and copying it again.
+
+## CLI
+
+| OS      | Path                                                               |
+| ------- | ------------------------------------------------------------------ |
+| Windows | `"<Borca install dir>\resources\bin\orca.cmd" borca-task …`        |
+| macOS   | `/Applications/Borca.app/Contents/Resources/bin/orca borca-task …` |
+
+- On DR4BFHS: `--as <bot>` is enough (token and URL come from the store folder).
+- On a satellite: `--as <bot> --token-file ~/.borca/<bot>.token`. The URL comes from the local `api.json` (`http://127.0.0.1:6791`); pass `--url` only to override.
+- Remote flags: `--url http://<host>:6791` and `--token-file <path>` (or `BORCA_TASK_URL`, `BORCA_TASK_TOKEN_FILE`). Pointing a satellite bot's **task** commands straight at DR4BFHS (`--url http://<DR4BFHS Tailscale IPv4>:6791`) also works; **session** commands must go to the Borca on the machine where the session runs (DR4BFHS answers exit 12 for a satellite's session).
+- New flag: `session start … --trust-folder` (see Trust prompt).
+
+### Exit codes
+
+| Exit | Meaning                                                                            | What the bot does                                                                                 |
+| ---- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 0    | OK (`wait`: idle or blocked — check `state`; `trust` means tell Ben)               |                                                                                                   |
+| 1    | Other error                                                                        | tell Ben                                                                                          |
+| 2    | Invalid option or value                                                            | fix the command                                                                                   |
+| 3    | Not found (also another bot's or project's)                                        | check the id                                                                                      |
+| 4    | Conflict                                                                           | reread / new key / reopen                                                                         |
+| 5    | Refused by policy (machine, folder, account, model, trust-folder) or auth          | do not retry; tell Ben                                                                            |
+| 6    | This machine's Borca (or its terminal backend) is unavailable; nothing was started | **use Herdr as today**                                                                            |
+| 7    | Session refused: not idle (`reason`: working, permission, trust, …); nothing typed | wait and read; on `trust` or `permission` tell Ben                                                |
+| 8    | This bot's new sessions use Herdr                                                  | **use Herdr as today**                                                                            |
+| 9    | `wait` timed out                                                                   | read, decide                                                                                      |
+| 10   | `start`/`send`/`close`: outcome unknown                                            | **never Herdr**; check first (same `--key`, `session list --task … --all`, `session read`)        |
+| 11   | Satellite: the central store on DR4BFHS is unreachable                             | read the message: nothing started on this machine; retry later; Herdr only if nothing runs for it |
+| 12   | The session runs on another machine                                                | run the same command on that machine                                                              |
+
+## Fallback and rollback
+
+- **One bot back to Herdr:** remove it from `sessions.bots` (or set `"herdr"`) on the machine where it runs. Its next `session start` answers exit 8; existing Borca sessions keep working until closed.
+- **A satellite back to standalone Herdr:** remove `taskStore.central` (or set `taskStore.enabled: false`) on it. Its local API stops; `central-mirror.json` and `central-pending.json` stay (deletable). Bots there use Herdr and, if DR4BFHS is reachable, can still record tasks with `--url http://<DR4BFHS Tailscale IPv4>:6791 --token-file …`. Pending changes are replayed when the satellite is turned on again.
+- **DR4BFHS without satellites:** remove `taskStore.satellites` (machine routes answer 404, machine tokens are no longer accepted; delete `tokens/machines/` to be sure) and set `api.tailscale` back to `false`.
+- **Accounts:** removing the new fields (`projects`, `email`, `default`) returns to borca.12 behaviour for folder accounts; a `default` account without a folder then no longer exists, so its projects refuse to start (never a fallback).
+- **Linear in the Tasks tab:** comes back as soon as `taskStore.enabled` is `false`. Nothing was deleted; Linear settings were never written.
+- Herdr, the Herdr/wmux ping hooks, cswap, `~/.claude` and the repos are untouched throughout. Quitting Borca ends only sessions Borca itself started (borca-fallback.md).
+- Rollback drill per machine before the wider rollout: start one disposable session, switch the bot to Herdr, confirm exit 8, close the disposable session, switch back.
+
+## Rules for the bots (ready to send)
+
+Send each bot its block at cutover, after its machine's config is in place. `<CLI>` is the path for that machine (table above).
+
+### Shared core (goes into every block below)
+
+> **Borca sessions and tasks.** Register substantial work as a Borca task (`<CLI> borca-task start --as <you> --title … --key <you>-<yyyymmdd>-<slug> --desc-file … --json`) and reuse an existing task when there is one. Start Claude sessions with `<CLI> borca-task session start <task> --as <you> --cwd <existing folder> --role <role> --key <unique key> [--model opus|fable] [--prompt-file f] --json`. Prompts, notes and replies go in UTF-8 files. Drive sessions only with `session send` (it sends only when Claude is idle), `session wait --until idle-or-blocked`, `session read`, `session close`.
+> **Exit codes.** 6 or 8: use Herdr as today (open the tab with herdr-app named `<task>-<you>-<slug>-<role>`, drive it with `hc … --if idle`, then `borca-task link`). **10: never Herdr** — the session may already exist; run the same start with the same `--key`, or `session list --task <task> --all`, or `session read`, and tell Ben if unsure. 11: the desktop's task store is unreachable; the message says whether anything was recorded or started; nothing was started on your machine, so retry later (Herdr only if the work cannot wait, with no numbered id, and link it later). 12: the session runs on another machine; run the command there. 7: not idle — wait and read, never force.
+> **Trust prompt.** If a session shows `trust` ("Trust this folder?"), tell Ben and wait; never answer it, never send keys to it. Use `--trust-folder` only when Ben has told you to, and only with the exact folder you start in.
+> **Accounts.** Borca picks your project's Claude account; never set CLAUDE_CONFIG_DIR yourself, never run cswap, never start a session for another project's task. An `account-refused` error (exit 5) means tell Ben.
+
+### Fanqie, Xiaoyao, Zhangxin, Mayou, Lele, jinbaolai (DR4BFHS, project zhy)
+
+> You run on DESKTOP-DR4BFHS. `<CLI>` = `"<Borca install dir>\resources\bin\orca.cmd"`; `--as fanqie|xiaoyao|zhangxin|mayou|lele|jinbaolai` (your own id). Your sessions run on the desktop only, in folders under `C:\Users\User\Documents\DL`, on the zhy Claude account. [shared core]
+
+(Send each of the six bots the block with its own id. Mayou already runs in Borca since the pilot; the others switch when they are added to `sessions.bots`.)
+
+### @zhy (mac-mini, project zhy, lead bot)
+
+> You run on the mac-mini. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as zhy --token-file ~/.borca/zhy.token`. You may create tasks for any zhy bot (`--owner <bot>`) and see every zhy task. Your own sessions run on the mac-mini in `~/Documents/zhy` or `~/Documents/DL`. You still only route game work: the game bot starts its own sessions on its own machine. A desktop bot's session answers exit 12 from the mac-mini: ask that bot, or read it with `session get`. [shared core]
+
+### @zhy Vision (mac-mini, project zhy)
+
+> You run on the mac-mini. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as vision --token-file ~/.borca/vision.token`. Your sessions run on the mac-mini in `~/Documents/DL/cloud_poker_ai-majsoul-*` or `~/Documents/zhy`, on the zhy Claude account. [shared core]
+
+### @Duricor (MacBook, project Duricor)
+
+> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as duricor --token-file ~/.borca/duricor.token`. Your sessions run on the MacBook in `~/Documents/duricor*` folders, on the Duricor Claude account only, never the personal one. Until Ben has set up the Duricor account folder, `session start` answers `account-refused` (exit 5): keep using Herdr and tell Ben once. [shared core]
+
+### @Ditlo (MacBook, project Ditlo)
+
+> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as ditlo --token-file ~/.borca/ditlo.token`. Your sessions run on the MacBook in `~/Documents/ditlo*` folders, on Ben's personal Claude account (the default login), never the Duricor account. If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions. [shared core]
+
+### @Whippets (MacBook, project Whippets)
+
+> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as whippets --token-file ~/.borca/whippets.token`. Your sessions run on the MacBook in `~/Documents/whippets*` folders, on Ben's personal Claude account (the default login), never the Duricor account. If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions. [shared core]
+
+## Isolation
+
+What the tests check (fixture data only):
+
+- `borca-isolation.test.ts`: tasks in all four projects on a real central store, a real MacBook satellite, every bot token through the CLI. Each bot sees its own tasks (a lead bot its project); another project's or bot's id is not found; a foreign `--project` is refused; the MacBook mirror (memory, saved file, board) holds no zhy data; a zhy bot can start nothing there; Duricor cannot start in a Ditlo folder; the admin token is refused on a satellite.
+- `borca-remote-store.test.ts`: a real central store and a real mac-mini satellite in one process, driven by the CLI over HTTP: ids, machine on the record, exit 11 and 12, the pending queue, a lost reservation reply, machine token scopes (MacBook token sees no zhy data, mac-mini cannot touch a desktop session, reports for other machines' sessions are ignored, machine tokens refused on bot routes and the other way round).
+- `borca-session-accounts-launch.test.ts`: every rollout bot started through Orca's real `createTerminal` on win32 and darwin with the config blocks above; cross-account and cross-folder refusals; cswap-switched default login refused.
+
+This is application-level separation (spec 4.2): processes of the same OS user can read each other's files and tokens.
+
+## Code map
+
+Borca-only, new: `src/main/task-stages/remote/` (`central-machine-api.ts`, `remote-live.ts`, `central-client.ts`, `central-link.ts`, `satellite-session-store.ts`, `satellite-api-server.ts`, `satellite-controller.ts`), `src/main/task-stages/task-store/task-store-session-routes.ts`, `src/main/task-stages/sessions/` (`borca-session-account.ts`, `borca-session-trust.ts`, `borca-session-view.ts`, `borca-session-checks.ts`), `src/shared/task-stages/task-store/task-api-transport.ts`, `src/renderer/src/task-stages/` (`BorcaStoreSource.tsx`, `use-borca-task-providers.ts`, `bots-board-remote-fixtures.ts`).
+
+Upstream files touched: `src/renderer/src/components/task-page/use-task-page-repo-selection.ts` (one hook call: no Linear source while the store is on). Upstream code used, not changed: `grantClaudeWorkspaceTrust` and `resolveLocalClaudeTrustConfigAsync` (Claude config trust), `isTooBroadToPreTrust`.
+
+## Unverified
+
+Built and tested on the Linux dev box only (unit tests, real HTTP servers in one process, Orca's real `createTerminal` with a faked PTY spawn, component fixtures, the phone page in headless Chrome against fixture data). **Not run** on DR4BFHS, the mac-mini or the MacBook, in the packaged app, over real Tailscale, or with a real Claude, Herdr or bot. In particular:
+
+- Tailscale reachability of DR4BFHS:6791 from both Macs (Windows Firewall on the Tailscale interface) and the mac-mini Borca install.
+- The trust prompt's screen text on macOS, and Claude's behaviour with a pre-trusted folder (`--trust-folder`) in a real account folder and in the default `~/.claude.json`.
+- `oauthAccount.emailAddress` as the login marker after a cswap switch (cswap's exact behaviour was not inspected); the real mac-mini zhy folder and the Duricor folder (placeholder).
+- Orca's hook plugin and status rows for Claude started with the default login (no `CLAUDE_CONFIG_DIR`) on macOS.
+- Live-state reports every 5 s and the 30 s offline threshold over a real network; long DR4BFHS outages (the pending queue has no size cap).
+- The board mirror, machines strip and phone session rows in the real Electron app (checked as component fixtures and fixture data only).
