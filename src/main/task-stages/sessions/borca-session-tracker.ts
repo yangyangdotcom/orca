@@ -32,6 +32,8 @@ export type Track = {
   lastPingKey: string | null
   offExit: () => void
   refreshing: Promise<void> | null
+  /** A second read queued behind the one in flight. */
+  refreshAgain: Promise<void> | null
   closing: boolean
 }
 
@@ -143,7 +145,12 @@ export class BorcaSessionTracker {
 
   async refresh(track: Track): Promise<void> {
     if (track.refreshing) {
-      return track.refreshing
+      // A change that arrives mid-refresh may not be in what that refresh read: read once more.
+      track.refreshAgain ??= track.refreshing.then(() => {
+        track.refreshAgain = null
+        return this.refresh(track)
+      })
+      return track.refreshAgain
     }
     track.refreshing = (async () => {
       try {
@@ -275,6 +282,7 @@ export class BorcaSessionTracker {
       lastPingKey: null,
       offExit: () => {},
       refreshing: null,
+      refreshAgain: null,
       closing: false
     }
     if (pty) {
