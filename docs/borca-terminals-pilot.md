@@ -239,12 +239,12 @@ Borca-only:
 
 - `src/shared/task-stages/sessions/`: `borca-session-gate.ts` (live state, send/close decisions, screen signals), `borca-session-policy.ts` (machine, roots, account, model, naming), `borca-session-ping.ts` (payload and signature), `borca-session-input.ts` (API bodies), `borca-session-tabs.ts` (board rows), `borca-desktop-actions.ts` (desktop button arguments).
 - `src/shared/task-stages/task-store/task-store-sessions.ts` (records), `task-store-types.ts` (`StoreSession`, codes), `task-store-board.ts` (`sessions` on board tasks).
-- `src/main/task-stages/sessions/`: `borca-sessions-config.ts`, `borca-session-runtime.ts`, `borca-terminal-port.ts` (interface), `borca-terminal-port-orca.ts` (the only caller of Orca's runtime), `borca-ping-outbox.ts`, `borca-sessions-wiring.ts`, `borca-desktop-ipc.ts`.
+- `src/main/task-stages/sessions/`: `borca-sessions-config.ts`, `borca-session-runtime.ts` (requests: start, send, wait, close, …), `borca-session-start.ts` (start checks), `borca-session-tracker.ts` (live state, exits, pings), `borca-session-ping-rules.ts`, `borca-session-errors.ts`, `borca-session-types.ts`, `borca-session-runtime-config.ts`, `borca-terminal-port.ts` (interface), `borca-terminal-port-orca.ts` (the only caller of Orca's runtime), `borca-ping-outbox.ts`, `borca-sessions-wiring.ts`, `borca-desktop-ipc.ts`.
 - `src/main/task-stages/task-store/`: session routes in `task-store-api-server.ts`, session methods in `task-store.ts`, live lookup in `task-store-controller.ts`; `task-stages-config.ts` (`sessions`), `task-stages-ipc.ts` (wiring).
 - `src/cli/borca-tasks/borca-session-cli.ts` (+ flags, exit codes in `borca-task-cli.ts` / `borca-task-client.ts`).
 - Renderer: `BorcaTaskActions.tsx`, session rows in `HerdrTaskCard.tsx` and `HerdrTabInputControls.tsx`, `store-board-cards.ts` (`storeClaimedWorktreeIds`, linked cards in `stagesViewCards`), `use-board-hide-finished.ts` and `use-herdr-lane-cards.tsx`, lane button in `TaskStageBotsBoard.tsx`, fixtures `TaskStageBotsBoard:zhyBorcaSessions`, `:borcaDesktopButtons`, `TaskStageLaneCards:stagesNoDuplicateWorktree`, `:stagesWorktreeStoreOff`.
 
-Upstream hook-ins: `src/preload/index.ts` (six more entries in the existing Borca `taskStages` block) and `src/shared/task-stages/task-stages-api.ts` (channels and types, already Borca's). No new upstream files are touched; `orca borca-task session` rides the existing `borca-task` dispatch in `src/cli/index.ts`.
+Upstream hook-ins: `src/preload/index.ts` (six more entries in the existing Borca `taskStages` block). `src/shared/task-stages/task-stages-api.ts` (channels and types) and `task-stages-ipc.ts` (which passes Orca's runtime and `agentHookServer` in) are Borca's own files. No other upstream file is touched; `orca borca-task session` rides the existing `borca-task` dispatch in `src/cli/index.ts`.
 
 ## Unverified
 
