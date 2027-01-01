@@ -68,7 +68,7 @@ borca-tasks/
 }
 ```
 
-Seeded from the Bots view registry (`docs/borca-bots-view.md`: defaults plus `task-stages.json` `bots`) the first time the project opens. After that the file is authoritative for tokens and link checks; edit it to add a bot (then restart Borca or wait for a reload to get its token). Prefixes: zhy `ZHY`, duricor `DUR`, ditlo `DIT`, whippets `WHI`. Lead bots: `zhy`, `duricor`, `ditlo`, `whippets`.
+Seeded from the Bots view registry (`docs/borca-bots-view.md`: defaults plus `task-stages.json` `bots`) the first time the project opens. After that the file is authoritative for tokens and link checks; edit it to add a bot, then restart Borca (the registry is read when the store opens) to get the bot's token. Prefixes: zhy `ZHY`, duricor `DUR`, ditlo `DIT`, whippets `WHI`. Lead bots: `zhy`, `duricor`, `ditlo`, `whippets`.
 
 ### Task
 
