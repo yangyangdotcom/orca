@@ -298,7 +298,7 @@ Nothing calls Linear. Whoever exports writes one JSON file per project, then Ben
 - **Id:** the Linear key stays the id when it has the project's prefix and is free. Otherwise (another prefix, or the id is already taken) the task gets the next number and the Linear key becomes an alias, listed as "renamed" in the report.
 - **Counter:** one above the highest imported number with the project's prefix, closed issues included, and never lower than before.
 - **Idempotent** by workspace + issue id (`tasks.json` `imports`). A second run updates a task that nobody changed in Borca since the last import, leaves identical ones alone, and skips (reports) tasks changed in Borca.
-- **Owner bot**, first match: the issue's `bot`; `herdr.workItemLinks` (key → Herdr task → space → bot); a current Herdr tab named `<key>-…`; a label equal to a bot id, name, `herdrPrefix` or space name; a title starting `<bot>:`, `[bot]` or `bot -`. Otherwise the lead bot, marked **unassigned**.
+- **Owner bot**, first match: the issue's `bot`; `herdr.workItemLinks` (key → Herdr task → space → bot); a current Herdr tab named `<key>-…`; a label equal to a bot id, name, `herdrPrefix` or space name; a title starting `<bot>:`, `[bot]` or `bot -`. Otherwise, in a project with a single bot (Ditlo, Whippets), that bot; else the lead bot, marked **unassigned**.
 - Kept: title, description, created/closed times, Linear state name, labels, URL, the 3 newest comments as notes (`by: linear:<name>`), GitHub PR attachments as PR links.
 
 ### Run it

@@ -92,6 +92,50 @@ describe('Linear export parsing', () => {
     expect(exp.invalid).toEqual([{ index: 6, reason: 'id, identifier and title are required' }])
   })
 
+  it('reads flat exports: status + statusType, workspace from issue URLs, trashed as a gap', () => {
+    const exp = parseLinearExport({
+      project: 'zhy',
+      exportedAt: '2027-01-01T00:00:00Z',
+      issues: [
+        {
+          id: 'a',
+          identifier: 'ZHY-1',
+          title: 'T1',
+          status: 'In Progress',
+          statusType: 'started',
+          url: 'https://linear.app/ws-key/issue/ZHY-1/t1',
+          labels: [{ id: 'l', name: 'mayou' }],
+          archivedAt: '2026-12-01T00:00:00Z'
+        },
+        {
+          id: 'b',
+          identifier: 'ZHY-2',
+          title: 'T2',
+          status: 'Canceled',
+          statusType: 'canceled',
+          url: 'https://linear.app/ws-key/issue/ZHY-2/t2'
+        }
+      ],
+      trashed: [{ id: 'c' }]
+    })
+    expect(exp.workspace).toBe('ws-key')
+    expect(exp.issues.map((i) => [linearIssueState(i), linearIssueStage(i), i.labels])).toEqual([
+      ['open', 'build', ['mayou']],
+      ['cancelled', 'plan', []]
+    ])
+    expect(exp.gaps).toEqual(['1 trashed issue(s) in the export were not imported'])
+    // URLs of two workspaces: no guess.
+    expect(() =>
+      parseLinearExport({
+        project: 'zhy',
+        issues: [
+          { id: 'a', identifier: 'ZHY-1', title: 'T', url: 'https://linear.app/one/issue/ZHY-1' },
+          { id: 'b', identifier: 'ZHY-2', title: 'T', url: 'https://linear.app/two/issue/ZHY-2' }
+        ]
+      })
+    ).toThrow(/workspace/)
+  })
+
   it('requires project and workspace, and refuses another project when one is expected', () => {
     expect(() => parseLinearExport({ issues: [] })).toThrow(TaskStoreError)
     expect(() => parseLinearExport({ project: 'zhy', issues: [] })).toThrow(/workspace/)
@@ -252,6 +296,22 @@ describe('Linear import plan', () => {
     expect(findStoreTask(file, 'OLD-4')!.id).toBe('ZHY-3')
     expect(findStoreTask(file, 'ZHY-2')!.aliases).toEqual(['ZHY-1'])
     expect(findStoreTask(file, 'ZHY-1')!.title).toBe('Made before the import')
+  })
+
+  it('gives issues of a single-bot project to that bot, not marked unassigned', () => {
+    const exp = fixtureExport({
+      project: 'whippets',
+      issues: [
+        {
+          id: 'w',
+          identifier: 'WHI-4',
+          title: 'Only bot',
+          state: { type: 'unstarted', name: 'Todo' }
+        }
+      ]
+    })
+    const { report } = run(fixtureState('whippets'), true, exp)
+    expect(report).toMatchObject({ unassigned: 0, byBot: { whippets: 1 } })
   })
 
   it('refuses an export of another project', () => {

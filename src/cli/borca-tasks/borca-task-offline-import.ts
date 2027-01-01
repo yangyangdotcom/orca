@@ -79,6 +79,7 @@ export function dryRunImportOffline(
   }
   const tasks = dir ? readJson(join(dir, 'tasks.json')) : null
   const file = isProjectTaskFile(tasks, exp.project) ? tasks : emptyProjectFile(exp.project)
-  const report = planLinearImport({ registry, file }, exp, {}, Date.now(), true).report
+  const options = stored ? {} : { singleBotOwns: false }
+  const report = planLinearImport({ registry, file }, exp, options, Date.now(), true).report
   return stored ? report : { ...report, gaps: [...report.gaps, LEAD_ONLY_GAP] }
 }

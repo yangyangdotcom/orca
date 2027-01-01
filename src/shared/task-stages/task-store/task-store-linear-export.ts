@@ -71,9 +71,15 @@ function parseIssue(value: unknown): LinearExportIssue | string {
   if (!parseTaskId(identifier)) {
     return `identifier ${identifier.slice(0, 40)} is not a key like ZHY-81`
   }
-  const state = raw.state
+  // "state": {name, type} or a name (GraphQL-style); "status" + "statusType" (flat exports).
+  const state = raw.state ?? raw.status
   const stateName = nameOf(state) ?? 'unknown'
-  const stateType = (str(rec(state)?.type) ?? str(raw.stateType) ?? '').toLowerCase()
+  const stateType = (
+    str(rec(state)?.type) ??
+    str(raw.stateType) ??
+    str(raw.statusType) ??
+    ''
+  ).toLowerCase()
   return {
     id,
     identifier: identifier.toUpperCase(),
@@ -100,6 +106,19 @@ function parseIssue(value: unknown): LinearExportIssue | string {
   }
 }
 
+const LINEAR_URL = /^https:\/\/linear\.app\/([A-Za-z0-9_-]+)\//
+
+/** The workspace url key shared by every issue URL ("https://linear.app/<key>/issue/…"), if one. */
+function workspaceFromUrls(issues: readonly unknown[]): string | null {
+  const keys = new Set(
+    issues.flatMap((i) => {
+      const match = LINEAR_URL.exec(str(rec(i)?.url) ?? '')
+      return match ? [match[1]!] : []
+    })
+  )
+  return keys.size === 1 ? [...keys][0]! : null
+}
+
 /** Parses an export file's JSON. Bad issues are listed in `invalid`, not fatal. */
 export function parseLinearExport(value: unknown, expectedProject?: string): LinearExport {
   const raw = rec(value)
@@ -123,12 +142,17 @@ export function parseLinearExport(value: unknown, expectedProject?: string): Lin
     )
   }
   const workspace =
-    typeof raw.workspace === 'string'
+    (typeof raw.workspace === 'string'
       ? str(raw.workspace)
-      : (str(rec(raw.workspace)?.id) ?? str(rec(raw.workspace)?.urlKey))
+      : (str(rec(raw.workspace)?.id) ?? str(rec(raw.workspace)?.urlKey))) ??
+    workspaceFromUrls(list(raw.issues))
   if (!workspace) {
-    throw new TaskStoreError('invalid', 'the export needs "workspace" (the Linear workspace id)')
+    throw new TaskStoreError(
+      'invalid',
+      'the export needs "workspace" (the Linear workspace id), or issue URLs of one workspace'
+    )
   }
+  const trashed = list(raw.trashed).length
   const issues: LinearExportIssue[] = []
   const invalid: { index: number; reason: string }[] = []
   const seen = new Set<string>()
@@ -147,7 +171,10 @@ export function parseLinearExport(value: unknown, expectedProject?: string): Lin
     project,
     workspace,
     exportedAt: str(raw.exportedAt),
-    gaps: list(raw.gaps).flatMap((g) => (str(g) ? [str(g)!] : [])),
+    gaps: [
+      ...list(raw.gaps).flatMap((g) => (str(g) ? [str(g)!] : [])),
+      ...(trashed > 0 ? [`${trashed} trashed issue(s) in the export were not imported`] : [])
+    ],
     issues,
     invalid
   }

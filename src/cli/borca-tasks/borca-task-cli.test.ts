@@ -227,8 +227,30 @@ describe('orca borca-task', () => {
       total: 2,
       open: 1,
       done: 1,
-      highestKey: 'DIT-9'
+      highestKey: 'DIT-9',
+      // The store folder has Ditlo's registry (one bot): that bot gets both issues.
+      unassigned: 0,
+      byBot: { ditlo: 2 }
     })
+    // No registry.json (a folder Borca never opened): only the lead bot is known, so nothing
+    // counts as assigned.
+    let bareOut = ''
+    const bare = await runBorcaTaskCli(
+      [
+        'import',
+        '--file',
+        'ditlo.json',
+        '--dry-run',
+        '--offline',
+        '--json',
+        '--store-dir',
+        join(work, 'none')
+      ],
+      work,
+      { env: {}, stdout: (t) => (bareOut += t), stderr: () => {}, readStdin: () => '' }
+    )
+    expect(bare).toBe(0)
+    expect(JSON.parse(bareOut)).toMatchObject({ unassigned: 2 })
     expect((await cli(['import', '--file', 'ditlo.json', '--as', 'ditlo'])).code).toBe(5)
     const dry = await cli(['import', '--file', 'ditlo.json', '--dry-run', '--as', 'admin'])
     expect(dry.out).toMatch(/^DRY RUN \(nothing written\): project ditlo/)

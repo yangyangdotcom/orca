@@ -28,6 +28,11 @@ export type LinearImportOptions = {
   localMachine?: string | null
   /** Status comments kept per issue (newest first); default 3. */
   comments?: number
+  /**
+   * A registry with one bot gives it every unmatched issue (default). Off when the registry is a
+   * stand-in that lists only the lead bot (offline dry run without registry.json).
+   */
+  singleBotOwns?: boolean
 }
 
 export type LinearImportAction = 'create' | 'update' | 'unchanged' | 'skip'
@@ -323,7 +328,10 @@ export function planLinearImport(
   for (const issue of ordered) {
     const importKey = `${exp.workspace}:${issue.id}`
     const previous = file.imports[importKey] ? findStoreTask(file, file.imports[importKey]!) : null
-    const bot = assignLinearIssueBot(registry, issue, options)
+    // A project with a single bot (Ditlo, Whippets) has nobody else to assign: no unassigned flag.
+    const bot =
+      assignLinearIssueBot(registry, issue, options) ??
+      (registry.bots.length === 1 && options.singleBotOwns !== false ? registry.bots[0]!.id : null)
     let id = previous?.id ?? claim.get(issue.id)
     if (!id) {
       let n = file.nextNumber
