@@ -15,6 +15,7 @@ export type StartSessionBody = {
   slug: string | null
   machine: string | null
   backend: string | null
+  trustFolder: boolean
 }
 
 function invalid(message: string): TaskStoreError {
@@ -67,7 +68,20 @@ function str(
 }
 
 export function parseStartSessionBody(value: unknown): StartSessionBody {
-  const raw = body(value, ['key', 'role', 'cwd', 'model', 'prompt', 'slug', 'machine', 'backend'])
+  const raw = body(value, [
+    'key',
+    'role',
+    'cwd',
+    'model',
+    'prompt',
+    'slug',
+    'machine',
+    'backend',
+    'trustFolder'
+  ])
+  if (raw.trustFolder !== undefined && typeof raw.trustFolder !== 'boolean') {
+    throw invalid('trustFolder must be true or false')
+  }
   return {
     key: str(raw, 'key', STORE_LIMITS.key, true),
     role: str(raw, 'role', 32, true).toLowerCase(),
@@ -76,7 +90,8 @@ export function parseStartSessionBody(value: unknown): StartSessionBody {
     prompt: str(raw, 'prompt', STORE_LIMITS.sendText),
     slug: str(raw, 'slug', 60),
     machine: str(raw, 'machine', 64),
-    backend: str(raw, 'backend', 16)
+    backend: str(raw, 'backend', 16),
+    trustFolder: raw.trustFolder === true
   }
 }
 

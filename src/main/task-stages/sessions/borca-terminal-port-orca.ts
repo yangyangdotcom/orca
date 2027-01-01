@@ -80,10 +80,16 @@ export function createOrcaTerminalPort(deps: {
     },
 
     orcaClaudeAccountSelected() {
-      const settings = deps.runtime()?.parts.host.store?.getSettings()
-      return settings
-        ? Boolean(getSelectedClaudeAccountIdForTarget(settings, { runtime: 'host' }))
-        : false
+      const host = deps.runtime()?.parts.host
+      const settings = host?.store?.getSettings()
+      if (settings && getSelectedClaudeAccountIdForTarget(settings, { runtime: 'host' })) {
+        return true
+      }
+      // The desktop-selected account env Orca merges into every Claude launch (and every plain
+      // terminal). It would reach a default-login session, where Borca sets no CLAUDE_CONFIG_DIR.
+      const env = (agent: string | null): Readonly<Record<string, string>> =>
+        host?.accounts?.hostLaunchEnvFor(agent) ?? {}
+      return Boolean(env('claude').CLAUDE_CONFIG_DIR || env(null).CLAUDE_CONFIG_DIR)
     },
 
     async create(input: PortCreateInput): Promise<PortCreated> {

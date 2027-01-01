@@ -37,6 +37,11 @@ import { BorcaSendGuard } from './borca-send-guard'
 import { planSessionStart, type SessionStartPlan } from './borca-session-start'
 import type { SessionRuntimeDeps, SessionView, StartSessionInput } from './borca-session-types'
 import { blockedField, sessionView, type BlockedField } from './borca-session-view'
+import {
+  DEFAULT_ACCOUNT_PROBE,
+  SESSION_ENV_TO_DELETE,
+  accountLaunchEnv
+} from './borca-session-account'
 
 export type {
   PingRequest,
@@ -169,6 +174,7 @@ export class BorcaSessionRuntime {
         config: this.deps.config(),
         port: this.deps.port(),
         fs: this.fs,
+        accounts: this.deps.accounts ?? DEFAULT_ACCOUNT_PROBE,
         backendFor: (who, bot, requested) => this.backendFor(who, bot, requested)
       },
       identity,
@@ -209,6 +215,7 @@ export class BorcaSessionRuntime {
       }
     }
     const session = reserved.session
+    const launchEnv = accountLaunchEnv(account)
     return this.lock(session.id, async () => {
       let created
       try {
@@ -216,21 +223,13 @@ export class BorcaSessionRuntime {
           cwd: realCwd,
           title,
           env: {
-            CLAUDE_CONFIG_DIR: account.configDir,
+            ...launchEnv.env,
             BORCA_PROJECT: project,
             BORCA_TASK: task.id,
             BORCA_SESSION: session.id,
             BORCA_BOT: bot
           },
-          envToDelete: [
-            'HC_TERMINAL_ID',
-            'WMUX_PTY_ID',
-            'WMUX_WORKSPACE_ID',
-            'WMUX_WORKSPACE_NAME',
-            'WMUX_SURFACE_ID',
-            'GH_TOKEN',
-            'GITHUB_TOKEN'
-          ],
+          envToDelete: [...SESSION_ENV_TO_DELETE, ...launchEnv.envToDelete],
           model: input.model,
           prompt: input.prompt
         })

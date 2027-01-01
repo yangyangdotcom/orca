@@ -6,7 +6,9 @@ import {
   checkSessionModel,
   resolveSessionAccount,
   sessionSlug,
-  sessionTitle
+  sessionTitle,
+  splitRootPattern,
+  type ResolvedSessionAccount
 } from '#shared/task-stages/sessions/borca-session-policy'
 import {
   accountPathsEqual,
@@ -15,6 +17,7 @@ import {
 import { spacesForPaths } from '../task-stages-claude-account-spawn'
 import type { BorcaSessionBackend } from './borca-sessions-config'
 import type { BorcaTerminalPort } from './borca-terminal-port'
+import type { AccountProbe } from './borca-session-account'
 import { HERDR_HINT, invalid, refusal, unavailable } from './borca-session-errors'
 import type {
   SessionRuntimeConfig,
@@ -34,13 +37,18 @@ export type SessionStartPlan = {
   machine: string
   title: string
   realCwd: string
-  account: { key: string; label: string; configDir: string }
+  account: ResolvedSessionAccount
+  /** The Claude config file that account's Claude reads on this machine (for --trust-folder). */
+  accountConfigFile: string
+  /** The project roots on this machine, resolved (for --trust-folder). */
+  realRoots: string[]
 }
 
 export type SessionStartContext = {
   config: SessionRuntimeConfig
   port: BorcaTerminalPort
   fs: NonNullable<SessionRuntimeDeps['fs']>
+  accounts: AccountProbe
   backendFor: (
     identity: StoreIdentity,
     bot: string,
@@ -101,8 +109,13 @@ export async function planSessionStart(
   }
   const realRoots: string[] = []
   for (const root of policy.roots[machine] ?? []) {
+    const pattern = splitRootPattern(root)
     try {
-      realRoots.push(await ctx.fs.realpath(root))
+      realRoots.push(
+        pattern
+          ? `${await ctx.fs.realpath(pattern.parent)}/${pattern.prefix}*`
+          : await ctx.fs.realpath(root)
+      )
     } catch {
       // A configured root that does not exist on this machine allows nothing.
     }
@@ -115,27 +128,43 @@ export async function planSessionStart(
   if ('ok' in account) {
     throw refusal(account)
   }
-  if (!(await ctx.fs.isDirectory(account.configDir))) {
-    throw refusal({
-      ok: false,
-      code: 'account-refused',
-      message: `Claude account folder for ${account.key} does not exist on ${machine}; refusing to start`
-    })
+  const accountRefused = (message: string): never => {
+    throw refusal({ ok: false, code: 'account-refused', message })
+  }
+  if (account.configDir !== null && !(await ctx.fs.isDirectory(account.configDir))) {
+    accountRefused(
+      `Claude account folder for ${account.key} does not exist on ${machine}; refusing to start`
+    )
+  }
+  const accountConfigFile = await ctx.accounts.configFile(account.configDir, realCwd)
+  if (account.email !== null) {
+    // The default login is whatever cswap last selected: check it is the expected one.
+    const login = await ctx.accounts.loginEmail(accountConfigFile)
+    if (login === null) {
+      accountRefused(
+        `cannot tell which Claude login the ${account.key} account uses on ${machine} (no signed-in account in its Claude config); refusing to start`
+      )
+    }
+    if (login !== account.email) {
+      accountRefused(
+        `the ${account.configDir === null ? 'default ~/.claude login (cswap)' : `${account.key} folder`} on ${machine} is signed in to another Claude account than ${account.key}; refusing to start (Borca never switches accounts)`
+      )
+    }
   }
   if (port.orcaClaudeAccountSelected()) {
-    throw refusal({
-      ok: false,
-      code: 'account-refused',
-      message:
-        'an Orca-managed Claude account is selected in Orca settings and would own this launch; refusing to start'
-    })
+    accountRefused(
+      'an Orca-managed Claude account is selected in Orca settings and would own this launch; refusing to start'
+    )
   }
   // Borca's own per-project routing runs at spawn too: it must point at the same folder.
   const routed = resolveClaudeAccount(
     { worktreePath: realCwd, space: spacesForPaths([realCwd], config.routing) },
     config.routing
   )
-  if (routed && !accountPathsEqual(routed.configDir, account.configDir)) {
+  if (
+    routed &&
+    (account.configDir === null || !accountPathsEqual(routed.configDir, account.configDir))
+  ) {
     throw refusal({
       ok: false,
       code: 'account-refused',
@@ -148,5 +177,5 @@ export async function planSessionStart(
   }
   const slug = sessionSlug(input.slug ?? task.title)
   const title = sessionTitle(task.id, bot, slug, input.role)
-  return { project, bot, machine, title, realCwd, account }
+  return { project, bot, machine, title, realCwd, account, accountConfigFile, realRoots }
 }

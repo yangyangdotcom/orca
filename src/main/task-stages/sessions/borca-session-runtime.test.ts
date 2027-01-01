@@ -21,6 +21,7 @@ import {
   type StartSessionInput
 } from './borca-session-runtime'
 import { FakePort, fakeRow } from './borca-terminal-port.test-support'
+import type { SessionAccount } from '#shared/task-stages/sessions/borca-session-policy'
 
 let clock = FIXTURE_NOW
 const baseRow = () => fakeRow(clock)
@@ -54,11 +55,15 @@ function sessionsConfig(over: Record<string, unknown> = {}) {
   })
 }
 
+function acct(key: string, configDir: string | null, over: Partial<SessionAccount> = {}) {
+  return { key, label: key, configDir, projects: null, email: null, ...over }
+}
+
 function makeConfig(over: Partial<SessionRuntimeConfig> = {}): SessionRuntimeConfig {
   return {
     enabled: true,
     sessions: sessionsConfig(),
-    claudeAccounts: { zhy: { label: 'zhy', configDir: accountDir } },
+    claudeAccounts: { zhy: acct('zhy', accountDir) },
     routing: {
       git: DEFAULT_TASK_STAGES_CONFIG.git,
       herdr: DEFAULT_TASK_STAGES_CONFIG.herdr,
@@ -113,6 +118,7 @@ function start(over: Partial<StartSessionInput> = {}): StartSessionInput {
     slug: 'brade',
     machine: null,
     backend: null,
+    trustFolder: false,
     ...over
   }
 }
@@ -295,7 +301,7 @@ describe('session start', () => {
       reason: 'account-refused'
     })
     config = makeConfig({
-      claudeAccounts: { zhy: { label: 'zhy', configDir: join(root, 'no-such-folder') } }
+      claudeAccounts: { zhy: acct('zhy', join(root, 'no-such-folder')) }
     })
     expect(await failure(runtime.start(mayou, 'ZHY-1', start()))).toMatchObject({
       reason: 'account-refused'

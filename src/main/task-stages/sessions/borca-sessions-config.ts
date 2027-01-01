@@ -3,6 +3,7 @@ import {
   isAbsoluteConfigDir,
   isClaudeAccountKey
 } from '#shared/task-stages/task-stages-claude-account'
+import type { SessionAccount } from '#shared/task-stages/sessions/borca-session-policy'
 import { normalizeMachineName } from '#shared/task-stages/task-stages-bots'
 import { asPlainRecord } from '#shared/validation/plain-record'
 
@@ -50,6 +51,12 @@ export type BorcaPingsConfig = {
 
 export type BorcaSessionsConfig = {
   enabled: boolean
+  /**
+   * task-stages.json claudeAccounts as Borca sessions read them: a folder, or `"default": true`
+   * for the default ~/.claude (cswap) login, plus the optional `projects` it may serve and the
+   * `email` Borca checks before each start. Routing (projectClaudeAccount) ignores the extras.
+   */
+  accounts: Record<string, SessionAccount>
   /** Backend of a bot with no entry in `bots`. Herdr unless Ben changes it. */
   defaultBackend: BorcaSessionBackend
   /** Bot id → backend for its new sessions (the pilot: { "mayou": "borca" }). */
@@ -66,6 +73,7 @@ export type BorcaSessionsConfig = {
 
 export const DEFAULT_BORCA_SESSIONS_CONFIG: BorcaSessionsConfig = {
   enabled: false,
+  accounts: {},
   defaultBackend: 'herdr',
   bots: {},
   machine: null,
@@ -125,6 +133,7 @@ function parseProjectPolicy(value: unknown): BorcaSessionsProjectPolicy {
     if (!name || !Array.isArray(list)) {
       continue
     }
+    // A root may end in `name*` (folders of that parent starting with name, see the policy).
     const folders = list.flatMap((f) => absoluteFolder(f) ?? [])
     if (folders.length > 0) {
       roots[name] = folders.slice(0, 50)
@@ -169,7 +178,46 @@ function intInRange(value: unknown, min: number, max: number, fallback: number):
     : fallback
 }
 
-export function normalizeBorcaSessionsConfig(value: unknown): BorcaSessionsConfig {
+const EMAIL = /^[^\s@]{1,128}@[^\s@]{1,253}$/
+
+/**
+ * claudeAccounts entries for sessions. An entry needs an absolute `configDir`, or
+ * `"default": true` (never both): the default login, which cswap may switch, so it also needs
+ * `email` to be checked before a start. Bad entries are dropped, so their projects refuse.
+ */
+export function parseSessionAccounts(value: unknown): Record<string, SessionAccount> {
+  const out: Record<string, SessionAccount> = {}
+  for (const [key, entry] of Object.entries(record(value))) {
+    const r = record(entry)
+    if (!isClaudeAccountKey(key)) {
+      continue
+    }
+    const dir = typeof r.configDir === 'string' ? r.configDir.trim() : ''
+    const useDefault = r.default === true
+    if (useDefault === (dir !== '') || (dir !== '' && !isAbsoluteConfigDir(dir))) {
+      continue
+    }
+    const email =
+      typeof r.email === 'string' && EMAIL.test(r.email.trim())
+        ? r.email.trim().toLowerCase()
+        : null
+    if (useDefault && !email) {
+      continue
+    }
+    const projects = Array.isArray(r.projects)
+      ? stringList(r.projects, (p) => PROJECT_ID.test(p))
+      : null
+    const label =
+      typeof r.label === 'string' && r.label.trim() !== '' ? r.label.trim().slice(0, 80) : key
+    out[key] = { key, label, configDir: useDefault ? null : dir, projects, email }
+  }
+  return out
+}
+
+export function normalizeBorcaSessionsConfig(
+  value: unknown,
+  claudeAccounts?: unknown
+): BorcaSessionsConfig {
   const raw = record(value)
   const d = DEFAULT_BORCA_SESSIONS_CONFIG
   const bots: Record<string, BorcaSessionBackend> = {}
@@ -187,6 +235,7 @@ export function normalizeBorcaSessionsConfig(value: unknown): BorcaSessionsConfi
   }
   return {
     enabled: raw.enabled === true,
+    accounts: parseSessionAccounts(claudeAccounts),
     defaultBackend: parseBorcaSessionBackend(raw.defaultBackend) ?? d.defaultBackend,
     bots,
     machine: normalizeMachineName(raw.machine),

@@ -18,7 +18,7 @@ export function runtimeConfigOf(
   return {
     enabled: Boolean(config?.enabled && c.taskStore.enabled),
     sessions: config ? c.sessions : DEFAULT_BORCA_SESSIONS_CONFIG,
-    claudeAccounts: c.claudeAccounts,
+    claudeAccounts: config ? c.sessions.accounts : {},
     routing: {
       git: c.git,
       herdr: c.herdr,

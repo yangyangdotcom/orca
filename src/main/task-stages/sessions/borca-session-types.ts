@@ -1,11 +1,12 @@
 import type { BorcaPingReason } from '#shared/task-stages/sessions/borca-session-ping'
-import type { TaskStagesClaudeAccount } from '#shared/task-stages/task-stages-claude-account'
+import type { SessionAccount } from '#shared/task-stages/sessions/borca-session-policy'
 import type { StoreSessionLive } from '#shared/task-stages/task-store/task-store-board'
 import type { StoreSession, StoreTask } from '#shared/task-stages/task-store/task-store-types'
 import type { TaskStagesConfig } from '../task-stages-config'
 import type { TaskStore } from '../task-store/task-store'
 import type { BorcaSessionsConfig } from './borca-sessions-config'
 import type { BorcaTerminalPort } from './borca-terminal-port'
+import type { AccountProbe } from './borca-session-account'
 
 /** Shapes shared by the Borca session runtime, its start checks and the task API. */
 
@@ -13,7 +14,8 @@ export type SessionRuntimeConfig = {
   /** task-stages itself is on. */
   enabled: boolean
   sessions: BorcaSessionsConfig
-  claudeAccounts: Record<string, TaskStagesClaudeAccount>
+  /** Session accounts (claudeAccounts with Borca's extras: default login, projects, email). */
+  claudeAccounts: Record<string, SessionAccount>
   /** Borca's per-project account routing; a mapping to another folder makes a start conflict. */
   routing: Pick<TaskStagesConfig, 'git' | 'herdr' | 'claudeAccounts' | 'projectClaudeAccount'>
   /** bots.localMachine or the host-name guess. */
@@ -29,6 +31,8 @@ export type StartSessionInput = {
   slug: string | null
   machine: string | null
   backend: string | null
+  /** Pre-trust the cwd in the project's Claude account (opt-in, docs/borca-rollout.md). */
+  trustFolder: boolean
 }
 
 export type SessionView = {
@@ -81,6 +85,8 @@ export type SessionRuntimeDeps = {
     isDirectory: (path: string) => Promise<boolean>
   }
   sleep?: (ms: number) => Promise<void>
+  /** Where each account's Claude login lives and which login it is (tests inject a fake). */
+  accounts?: AccountProbe
   /** Poll interval for screen-only states (shell prompt, usage limit without a hook). */
   pollMs?: number
 }

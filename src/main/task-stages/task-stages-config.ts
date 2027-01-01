@@ -293,7 +293,7 @@ export function normalizeTaskStagesConfig(rawValue: unknown): TaskStagesConfig {
     webBoard: normalizeWebBoardConfig(raw.webBoard),
     bots: parseBotsConfig(raw.bots),
     taskStore: normalizeTaskStoreConfig(raw.taskStore),
-    sessions: normalizeBorcaSessionsConfig(raw.sessions)
+    sessions: normalizeBorcaSessionsConfig(raw.sessions, raw.claudeAccounts)
   }
 }
 
