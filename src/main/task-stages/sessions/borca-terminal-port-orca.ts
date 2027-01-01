@@ -18,8 +18,10 @@ import {
  *   with `cwd` set to an existing folder, so no repo row is needed and no git worktree is created,
  *   listed or checked out. Claude starts through Orca's own `startupAgent: 'claude'` path, so
  *   Orca's managed status hooks reach it the way they reach any Orca Claude pane.
- * - CLAUDE_CONFIG_DIR rides `accountEnv`: with `startupAgent` the launch plan's env replaces `env`,
- *   while `accountEnv` is merged over it (runtime-agent-terminal-startup.ts).
+ * - CLAUDE_CONFIG_DIR and the BORCA_* vars ride `accountEnv` only: Orca refuses `env` together with
+ *   `startupAgent` as a caller-supplied launch, and merges `accountEnv` over the launch plan's env and
+ *   over the desktop-selected account's env (runtime-agent-terminal-startup.ts). `envToDelete` is not
+ *   a caller-supplied launch; it reaches the PTY spawn as is.
  * - Send: `sendTerminalAgentPrompt` with `onPermission: 'refuse'`, so Orca's own dialog guards run
  *   as well; Borca's `beforeWrite` re-check runs right before each PTY write (paste, then Enter:
  *   see borca-send-guard.ts).
@@ -98,8 +100,8 @@ export function createOrcaTerminalPort(deps: {
           cwd: input.cwd,
           title: input.title,
           startupAgent: 'claude',
+          // Never also `env`: Orca refuses `env` with `startupAgent` as a caller-supplied launch.
           accountEnv: input.env,
-          env: input.env,
           envToDelete: input.envToDelete,
           ...(input.model ? { extraAgentArgs: `--model ${input.model}` } : {}),
           ...(input.prompt
