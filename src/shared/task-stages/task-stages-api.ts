@@ -13,6 +13,12 @@ import type {
   TaskStagesSnapshot,
   TaskStagesWorktreeRef
 } from './task-stages-types'
+import type {
+  BorcaStoreActionResult,
+  StoreAssignArgs,
+  StoreCloseArgs,
+  StoreCreateArgs
+} from './sessions/borca-desktop-actions'
 
 export const TASK_STAGES_IPC_CHANNELS = [
   'taskStages:snapshot',
@@ -24,7 +30,13 @@ export const TASK_STAGES_IPC_CHANNELS = [
   'taskStages:respondHerdrPermission',
   'taskStages:setProjectClaudeAccount',
   'taskStages:listLinearTeams',
-  'taskStages:createLinearIssueForTask'
+  'taskStages:createLinearIssueForTask',
+  'taskStages:storeCreateTask',
+  'taskStages:storeCloseTask',
+  'taskStages:storeAssignTask',
+  'taskStages:borcaReadSession',
+  'taskStages:borcaFocusSession',
+  'taskStages:borcaSendSession'
 ] as const
 export const TASK_STAGES_CHANGED_CHANNEL = 'taskStages:changed'
 
@@ -56,5 +68,13 @@ export type TaskStagesApi = {
   createLinearIssueForTask: (
     args: CreateLinearIssueForTaskArgs
   ) => Promise<CreateLinearIssueForTaskResult>
+  /** Borca task store, as Ben (docs/borca-terminals-pilot.md): + New task, Mark done, Assign to bot. */
+  storeCreateTask: (args: StoreCreateArgs) => Promise<BorcaStoreActionResult>
+  storeCloseTask: (args: StoreCloseArgs) => Promise<BorcaStoreActionResult>
+  storeAssignTask: (args: StoreAssignArgs) => Promise<BorcaStoreActionResult>
+  /** Borca-managed session rows: last output, Jump to its Orca terminal, reply only if idle. */
+  borcaReadSession: (sessionId: string) => Promise<HerdrTabReadResult>
+  borcaFocusSession: (sessionId: string) => Promise<HerdrTabFocusResult>
+  borcaSendSession: (sessionId: string, text: string) => Promise<HerdrInputResult>
   onChanged: (listener: (snapshot: TaskStagesSnapshot) => void) => () => void
 }

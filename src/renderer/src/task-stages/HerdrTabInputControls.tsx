@@ -172,11 +172,14 @@ export function HerdrPermissionButtons({
 export function HerdrReplyBox({
   terminal,
   tabName,
-  onSent
+  onSent,
+  send
 }: {
   terminal: string
   tabName: string
   onSent: () => void
+  /** Borca session rows send through Borca's idle gate instead of `hc send`. */
+  send?: (text: string) => Promise<HerdrInputResult>
 }): React.JSX.Element {
   const t = useTranslate()
   const [text, setText] = useState('')
@@ -193,7 +196,11 @@ export function HerdrReplyBox({
     const api = window.api?.taskStages
     const value = text
     void run(() =>
-      api ? api.sendHerdrInput(terminal, value, { submit: true }) : Promise.resolve(UNAVAILABLE)
+      send
+        ? send(value)
+        : api
+          ? api.sendHerdrInput(terminal, value, { submit: true })
+          : Promise.resolve(UNAVAILABLE)
     ).then((ok) => {
       if (ok) {
         setText('')

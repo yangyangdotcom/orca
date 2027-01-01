@@ -21,7 +21,9 @@ function laneCards(): readonly TaskStageCardModel[] {
     showHidden: state.showHiddenCards,
     store: state.snapshot?.taskStore,
     bots: state.snapshot?.bots,
-    resolved: state.resolved
+    resolved: state.resolved,
+    // Worktree-linked Herdr tabs a store task took join its card (their worktree card hides).
+    linked: { cardsByWorktreeId: state.cardsByWorktreeId, tasks: state.snapshot?.tasks ?? [] }
   })
 }
 
@@ -101,6 +103,7 @@ export function useHerdrLaneCards(enabled: boolean): void {
         state.hiddenCards !== previous.hiddenCards ||
         state.showHiddenCards !== previous.showHiddenCards ||
         state.resolved !== previous.resolved ||
+        state.cardsByWorktreeId !== previous.cardsByWorktreeId ||
         state.snapshot?.taskStore !== previous.snapshot?.taskStore
       ) {
         sync()

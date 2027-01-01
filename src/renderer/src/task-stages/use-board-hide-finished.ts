@@ -9,8 +9,10 @@ import {
 } from '../../../shared/worktree/host-qualified-identity'
 import { filterBoardVisibleIds, readShowHidden, writeShowHidden } from './board-hide-finished-model'
 import { useTaskStagesStore } from './task-stages-store'
+import { storeClaimedWorktreeIds } from './store-board-cards'
 
 const NO_IDS: readonly string[] = []
+const NO_TASKS: readonly never[] = []
 
 function profileStorage(): Storage | null {
   try {
@@ -61,14 +63,44 @@ export function useTaskStageBoardVisibleIds(
   const keepIdentity = activeWorktreeId
     ? composeWorktreeHostIdentity(activeWorkspaceExecutionHostId ?? undefined, activeWorktreeId)
     : null
+  // Borca task store (docs/borca-terminals-pilot.md): a worktree card whose Herdr tabs a store
+  // task took shows once, as the store card. This is not "hidden": Show hidden keeps it out too.
+  const enabled = useTaskStagesStore((s) => s.snapshot?.enabled === true)
+  const taskStore = useTaskStagesStore((s) => s.snapshot?.taskStore)
+  const bots = useTaskStagesStore((s) => s.snapshot?.bots)
+  const tasks = useTaskStagesStore((s) => s.snapshot?.tasks ?? NO_TASKS)
+  const herdrOnlyCards = useTaskStagesStore((s) => s.herdrOnlyCards)
+  const cardsByWorktreeId = useTaskStagesStore((s) => s.cardsByWorktreeId)
+  const claimedIdentities = useMemo(() => {
+    if (!enabled || !taskStore) {
+      return new Set<string>()
+    }
+    const ids = storeClaimedWorktreeIds({
+      herdrOnlyCards,
+      linked: { cardsByWorktreeId, tasks },
+      store: taskStore,
+      bots
+    })
+    return ids.size === 0
+      ? new Set<string>()
+      : new Set(allWorktrees.filter((w) => ids.has(w.id)).map(getWorktreeHostIdentity))
+  }, [enabled, taskStore, bots, tasks, herdrOnlyCards, cardsByWorktreeId, allWorktrees])
+  const deduped = useMemo(
+    () =>
+      claimedIdentities.size === 0
+        ? visibleIds
+        : filterBoardVisibleIds({ visibleIds, hiddenIdentities: claimedIdentities, keepIdentity })
+            .visibleIds,
+    [claimedIdentities, keepIdentity, visibleIds]
+  )
   const result = useMemo(
-    () => filterBoardVisibleIds({ visibleIds, hiddenIdentities, keepIdentity }),
-    [hiddenIdentities, keepIdentity, visibleIds]
+    () => filterBoardVisibleIds({ visibleIds: deduped, hiddenIdentities, keepIdentity }),
+    [hiddenIdentities, keepIdentity, deduped]
   )
   useEffect(() => {
     if (useTaskStagesStore.getState().hiddenWorktreeCount !== result.hiddenCount) {
       useTaskStagesStore.setState({ hiddenWorktreeCount: result.hiddenCount })
     }
   }, [result.hiddenCount])
-  return showHidden ? visibleIds : result.visibleIds
+  return showHidden ? deduped : result.visibleIds
 }

@@ -18,6 +18,8 @@ import { TaskStagesLive } from './task-stages-live'
 import { WebBoardController } from './web-board/web-board-controller'
 import { TaskStoreController } from './task-store/task-store-controller'
 import { taskStoreSyncInput, withTaskStore } from './task-store/task-store-sync'
+import { createBorcaSessions, type BorcaSessions } from './sessions/borca-sessions-wiring'
+import { registerBorcaDesktopHandlers } from './sessions/borca-desktop-ipc'
 import type { StoreBoardData } from '#shared/task-stages/task-store/task-store-board'
 import { respondHerdrPermission, sendHerdrInput } from './herdr-input-actions'
 import { isHerdrPermissionDecision, parseSendHerdrInputArgs } from './herdr-input-commands'
@@ -38,6 +40,8 @@ const MAX_TERMINAL_ID_LENGTH = 130
 
 let service: TaskStagesService | null = null
 let storeBoard: () => StoreBoardData | undefined = () => undefined
+let borcaSessions: BorcaSessions | null = null
+let borcaStore: TaskStoreController | null = null
 
 function activeProfileDirectory(): string {
   return (
@@ -71,6 +75,16 @@ function getService(): TaskStagesService {
     broadcastToAllWindows(TASK_STAGES_CHANGED_CHANNEL, full)
     live.onSnapshot(full)
   }
+  // Borca-managed sessions (docs/borca-terminals-pilot.md): off unless sessions.enabled.
+  const sessions = createBorcaSessions({
+    taskStore: () => taskStore,
+    republish: () => {
+      if (lastHerdr) {
+        publish(lastHerdr)
+      }
+    },
+    log: (message) => console.warn(message)
+  })
   const taskStore = new TaskStoreController({
     profileDir,
     log: (message) => console.warn(message),
@@ -78,8 +92,12 @@ function getService(): TaskStagesService {
       if (lastHerdr) {
         publish(lastHerdr)
       }
-    }
+    },
+    sessions: () => sessions.active(),
+    sessionLive: (id) => sessions.runtime.live(id)
   })
+  borcaSessions = sessions
+  borcaStore = taskStore
   storeBoard = () => taskStore.boardData()
   const created = new TaskStagesService({
     profileDir,
@@ -91,13 +109,16 @@ function getService(): TaskStagesService {
     warn: (message) => console.warn(message),
     onLiveConfig: (config) => {
       live.onConfig(config)
-      void taskStore.sync(taskStoreSyncInput(config, () => lastHerdr))
+      void taskStore
+        .sync(taskStoreSyncInput(config, () => lastHerdr))
+        .then(() => sessions.onConfig(config))
     }
   })
   service = created
   app.once('will-quit', () => {
     created.stop()
     void live.dispose()
+    sessions.dispose()
     void taskStore.stop()
   })
   return created
@@ -137,6 +158,14 @@ function parseWorktreeRefs(value: unknown): TaskStagesWorktreeRef[] {
 export function registerTaskStagesHandlers(
   ipc: IpcHandleRegistrar<(typeof TASK_STAGES_IPC_CHANNELS)[number]>
 ): void {
+  // Borca desktop actions on store tasks and Borca sessions (Ben, acting as admin).
+  registerBorcaDesktopHandlers(ipc, {
+    store: () => {
+      getService()
+      return borcaStore?.store ?? null
+    },
+    sessions: () => borcaSessions?.active() ?? null
+  })
   ipc.handle('taskStages:snapshot', async () =>
     withTaskStore(await getService().getSnapshot(), storeBoard())
   )
