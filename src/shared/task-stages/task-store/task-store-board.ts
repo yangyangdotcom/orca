@@ -6,6 +6,7 @@ import { DEFAULT_LEAD_BOTS } from './task-store-registry'
 import type {
   ProjectTaskFile,
   StoreRegistry,
+  StoreRegistryBot,
   StoreSession,
   StoreTask,
   StoreTaskStage,
@@ -27,6 +28,12 @@ export type StoreBoardLink = {
   tab: string | null
   role: string | null
 }
+
+/** One bot of a project's registry.json, for the board's lanes. */
+export type StoreRosterBot = Pick<
+  StoreRegistryBot,
+  'id' | 'name' | 'spaces' | 'herdrPrefix' | 'avatar' | 'grokBotId'
+>
 
 /** Live facts of one Borca-managed session, kept in memory by the session runtime. */
 export type StoreSessionLive = {
@@ -137,6 +144,14 @@ export type StoreBoardProject = {
   leadBot: string | null
   /** Bot ids of the project's registry.json (for "Assign to bot"); absent when unavailable. */
   bots?: string[]
+  /** The project's task id prefix ("PAR"); absent when unavailable. */
+  prefix?: string
+  /**
+   * The registry's bots as the board needs them (name, Herdr spaces, avatar), so a project or bot
+   * added with `orca borca-task admin add-bot` gets its lane without a task-stages.json entry
+   * (task-store-roster.ts). Absent when unavailable.
+   */
+  roster?: StoreRosterBot[]
   open: StoreBoardTask[]
   history: StoreHistoryEntry[]
 }
@@ -269,6 +284,15 @@ export function storeBoardProject(
     status: 'ok',
     leadBot: registry.project.leadBot,
     bots: registry.bots.map((b) => b.id),
+    prefix: registry.project.prefix,
+    roster: registry.bots.map((b) => ({
+      id: b.id,
+      name: b.name,
+      spaces: b.spaces.map((x) => ({ machine: x.machine, space: x.space })),
+      ...(b.herdrPrefix ? { herdrPrefix: b.herdrPrefix } : {}),
+      ...(b.avatar ? { avatar: { ...b.avatar } } : {}),
+      ...(b.grokBotId ? { grokBotId: b.grokBotId } : {})
+    })),
     open: file.tasks.filter((t) => t.state === 'open').map((t) => storeBoardTaskLive(t, live)),
     history: file.tasks
       .filter((t) => t.state !== 'open')

@@ -239,3 +239,75 @@ describe('TaskStore on disk', () => {
     )
   })
 })
+
+describe('TaskStore registry.json changes without a restart (admin add-bot)', () => {
+  const paratant = {
+    schemaVersion: 1,
+    project: { id: 'paratant', name: 'Paratant', prefix: 'PAR', leadBot: 'paratant' },
+    bots: [{ id: 'paratant', name: '@Paratant', spaces: [], avatar: { initials: 'PA' } }]
+  }
+  const writeRegistry = async (project: string, value: unknown): Promise<void> => {
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(join(root, 'projects', project), { recursive: true })
+    await writeFile(join(root, 'projects', project, 'registry.json'), JSON.stringify(value))
+  }
+  const bump = async (project: string, value: unknown): Promise<void> => {
+    const { utimes } = await import('node:fs/promises')
+    await writeRegistry(project, value)
+    const later = new Date(Date.now() + 5_000)
+    await utimes(join(root, 'projects', project, 'registry.json'), later, later)
+  }
+
+  it('opens a project folder that only has a registry.json, and adds one created later', async () => {
+    await writeRegistry('paratant', paratant)
+    const store = await opened()
+    expect(store.registryOf('paratant')).toMatchObject({ project: { prefix: 'PAR' } })
+    expect(await store.refreshRegistries()).toBe(false)
+    await writeRegistry('other', {
+      ...paratant,
+      project: { ...paratant.project, id: 'other', prefix: 'OTH', leadBot: 'o' },
+      bots: [{ id: 'o', name: 'o', spaces: [] }]
+    })
+    let changes = 0
+    store.onChange(() => (changes += 1))
+    expect(await store.refreshRegistries()).toBe(true)
+    expect(changes).toBe(1)
+    expect(store.registryOf('other')?.project.prefix).toBe('OTH')
+    const created = await store.create(ADMIN, { ...create('o-1'), project: 'other' })
+    expect(created.task.id).toBe('OTH-1')
+  })
+
+  it("re-reads a changed registry (a new bot) and keeps the project's tasks", async () => {
+    const store = await opened()
+    await store.create(ditlo, create('d-1'))
+    const registry = fixtureRegistry('ditlo')
+    await bump('ditlo', {
+      ...registry,
+      bots: [...registry.bots, { id: 'ditlo-qa', name: '@Ditlo QA', spaces: [] }]
+    })
+    expect(await store.refreshRegistries()).toBe(true)
+    expect(store.registryOf('ditlo')!.bots.map((b) => b.id)).toEqual(['ditlo', 'ditlo-qa'])
+    expect(store.list(ditlo, {}).map((t) => t.id)).toEqual(['DIT-1'])
+    // Unchanged file: nothing to do.
+    expect(await store.refreshRegistries()).toBe(false)
+  })
+
+  it('refuses a registry that changes the prefix or is broken, keeping the one in memory', async () => {
+    const logs: string[] = []
+    const store = new TaskStore({
+      root,
+      seedRegistries: () => FIXTURE_PROJECTS.map(fixtureRegistry),
+      now: () => (clock += 1000),
+      log: (m) => logs.push(m)
+    })
+    await store.open()
+    const registry = fixtureRegistry('ditlo')
+    await bump('ditlo', { ...registry, project: { ...registry.project, prefix: 'DTL' } })
+    expect(await store.refreshRegistries()).toBe(false)
+    expect(store.registryOf('ditlo')!.project.prefix).toBe('DIT')
+    expect(logs.some((m) => m.includes('refused, kept DIT'))).toBe(true)
+    await bump('ditlo', { nope: true })
+    expect(await store.refreshRegistries()).toBe(false)
+    expect(store.registryOf('ditlo')!.project.prefix).toBe('DIT')
+  })
+})

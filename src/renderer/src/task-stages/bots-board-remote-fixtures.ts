@@ -4,6 +4,7 @@ import type {
   StoreBoardSession,
   StoreBoardTask
 } from '#shared/task-stages/task-store/task-store-board'
+import { withStoreRoster } from '#shared/task-stages/task-store/task-store-roster'
 import { now, sessionsSnapshot } from './bots-board-fixtures'
 
 /**
@@ -187,4 +188,71 @@ export function ditloTrustSnapshot(): TaskStagesSnapshot {
       ]
     }
   }
+}
+
+/**
+ * A project and bot added with `orca borca-task admin add-bot` only (docs/borca-task-store.md,
+ * "Adding a bot"): Paratant is in the store's registry, not in task-stages.json `bots`. Its lane
+ * and PA badge come from the registry through withStoreRoster, as main merges them. Made-up tasks.
+ */
+export function paratantSnapshot(): TaskStagesSnapshot {
+  const base = ditloTrustSnapshot()
+  const task = (id: string, title: string, over: Partial<StoreBoardTask> = {}): StoreBoardTask => ({
+    ...ditloTask(id, title, { importedFrom: null, ...over }),
+    project: 'paratant',
+    ownerBot: 'paratant'
+  })
+  const store = {
+    ...base.taskStore!,
+    // DIT-56-s1 and PAR-1-s1 both run on the MacBook.
+    machines: base.taskStore!.machines!.map((m) =>
+      m.machine === 'macbook' ? { ...m, sessions: 2 } : m
+    ),
+    projects: [
+      ...base.taskStore!.projects,
+      {
+        project: 'paratant',
+        name: 'Paratant',
+        status: 'ok' as const,
+        leadBot: 'paratant',
+        bots: ['paratant'],
+        prefix: 'PAR',
+        roster: [
+          {
+            id: 'paratant',
+            name: '@Paratant',
+            spaces: [{ machine: 'macbook', space: 'paratant' }],
+            herdrPrefix: 'paratant',
+            avatar: { initials: 'PA', color: '#1d4ed8' },
+            grokBotId: '2b015486-52ab-4d43-9986-25b1920c76bc'
+          }
+        ],
+        open: [
+          task('PAR-1', 'Map view: cluster pins at low zoom', {
+            stage: 'build',
+            createdAt: now - 3_600_000,
+            updatedAt: now - 600_000,
+            sessions: [
+              session({
+                id: 'PAR-1-s1',
+                title: 'PAR-1-paratant-pins-client',
+                machine: 'macbook',
+                bot: 'paratant',
+                live: {
+                  state: 'working',
+                  activity: 'Edit',
+                  stateSince: now - 4 * 60_000,
+                  lastMessage: null
+                }
+              })
+            ]
+          }),
+          task('PAR-2', 'Friends layer on the map'),
+          task('PAR-3', 'Android: location permission flow')
+        ],
+        history: []
+      }
+    ]
+  }
+  return { ...base, bots: withStoreRoster(base.bots!, store), taskStore: store }
 }

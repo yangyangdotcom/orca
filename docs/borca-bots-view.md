@@ -12,7 +12,7 @@ The board header has a **Stages | Bots** switch, placed left of "Show N hidden".
 
 In Bots view, a Borca-only panel covers the stage lanes. The upstream lanes stay mounted underneath, untouched.
 
-- **Project filter:** `zhy | Duricor | Ditlo | Whippets | All projects`, plus `Unassigned N` when there are any. A number beside a project counts the tasks there that need you. One project at a time is the default, and the last choice is remembered (`borca.taskStages.board.botsProject:<profile>`).
+- **Project filter:** one button per project in registry order (`zhy | Duricor | Ditlo | Whippets`, then any project from config or the task store, e.g. `Paratant`), then `All projects`, plus `Unassigned N` when there are any. A number beside a project counts the tasks there that need you. One project at a time is the default, and the last choice is remembered (`borca.taskStages.board.botsProject:<profile>`).
   - A single project shows only that project's lanes. Other projects' cards and Unassigned cards never appear there.
   - **All projects** stacks one labelled section per project, then an **Unassigned** section when it has cards. Sections never share lanes.
   - **Unassigned** shows only the Unassigned lane.
@@ -122,6 +122,9 @@ Claude accounts per project (zhy→zhy, Duricor→duricor, Ditlo/Whippets→pers
 | `projects`        | Projects to add, or to rename by `id`. Defaults stay.                                                                                                                      |
 | `list`            | Bots. **Same `id` as a seeded bot replaces that whole bot** (spaces and prefix included). New ids are added after the defaults. `{ "id": …, "remove": true }` drops a bot. |
 | `replaceDefaults` | `true` ignores the seeded projects and bots; only the config's entries count.                                                                                              |
+| `fromStore`       | `false` stops adding the task store's projects and bots (below). Default `true`.                                                                                           |
+
+Project fields: `id`, `name`, and since borca.14 `prefix` (task id prefix for a new store project, 2–10 upper-case letters/digits; invalid ones are ignored) and `leadBot` (the lead bot of a new store project). Bot fields gain `grokBotId` (the Grok Bot UUID when `id` is a slug; metadata).
 
 Bot fields:
 
@@ -135,12 +138,22 @@ Validation is defensive. Bad entries are ignored one at a time: a non-object, a 
 
 Changes apply on the next config reload, within `pollSeconds`.
 
+### Projects and bots from the store (since borca.14)
+
+With the task store on, every project and bot in a `registry.json` that `task-stages.json` `bots` does not list is added to the board's registry, after the configured ones: a project button, one lane per bot, the bot's name, Herdr spaces and avatar from its registry entry. This is what `orca borca-task admin add-bot` relies on (docs/borca-task-store.md, "Adding a bot or a project"), so a new bot needs **no code change and no `bots` entry**.
+
+- It works on DR4BFHS and on satellites: a satellite's mirror carries the registries of the projects it serves.
+- The config stays in charge: a configured project or bot keeps its config entry (name, spaces, avatar), a bot the config removes (`"remove": true`) is not added back, and `"fromStore": false` turns this off. Unavailable projects add nothing.
+- It follows the store, so a bot added with `add-bot` appears on the next config reload (within `pollSeconds`). **No restart is needed**, for the board or for the bot's token.
+- Code: `withTaskStore` in `src/main/task-stages/task-store/task-store-sync.ts` merges it into every snapshot (desktop and phone); the merge is `src/shared/task-stages/task-store/task-store-roster.ts`.
+
 ## Bot avatars
 
 Each lane header starts with the bot's avatar. The desktop lane and the phone lane draw the same avatar from the same data.
 
 - **Real icon:** a bot with an icon shows its Grok Bot sidebar icon (the coloured blob with eyes) as is: no round disc behind it and no robot mark. All 13 seeded bots have one (see [Bundled icons](#bundled-icons)).
-- **Fallback badge:** any other bot (for example a new bot from config) gets a round badge: its initials on its colour, with a small robot mark in the bottom-right corner. On the phone, an icon that fails to load is replaced by this badge.
+- **Fallback badge:** any other bot (for example a new bot from config or from `admin add-bot`) gets a round badge: its initials on its colour, with a small robot mark in the bottom-right corner. On the phone, an icon that fails to load is replaced by this badge.
+- **From the store:** a bot's `registry.json` entry may carry the same `avatar` object as `bots.list[].avatar` (validated the same way). `admin add-bot` writes one: the initials, a colour no other bot shows (pinned), or a checked PNG.
 
 Badge details:
 
@@ -242,7 +255,8 @@ The board header shows the result ("This computer: macbook"). If the host name d
 All Borca-only:
 
 - `src/shared/task-stages/task-stages-bots.ts`: registry, defaults, config parsing, host-name inference, machine + space resolution.
-- `src/shared/task-stages/task-stages-bot-avatar.ts`: avatar initials, palette and colour assignment, icon choice, `avatar` override validation, the robot mark path.
+- `src/shared/task-stages/task-stages-bot-avatar-core.ts`: palette, initials, colour assignment (`botAvatarColors`, `freeAvatarColor`) and `avatar` override validation, without the bundled icons (the plain Node CLI loads it).
+- `src/shared/task-stages/task-stages-bot-avatar.ts`: re-exports the core; icon choice, lane looks, the robot mark path.
 - `src/shared/task-stages/task-stages-bot-avatar-images.ts` and `resources/borca/bot-avatars/`: the bundled icons and which bot id gets which.
 - `src/shared/task-stages/task-stages-bot-board.ts`: grouping into projects and lanes, lane state, current-task choice, project selection, phone lane order, Linear key split.
 - `src/main/task-stages/task-stages-config.ts` (`bots`, `snapshotBots`) and `task-stages-service.ts`: put `bots` in the snapshot.

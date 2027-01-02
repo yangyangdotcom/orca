@@ -1,5 +1,6 @@
 import { asPlainRecord, isPlainRecord } from '../../validation/plain-record'
-import type { TaskStagesBots } from '../task-stages-bots'
+import { parseBotAvatarOverride } from '../task-stages-bot-avatar-core'
+import { normalizeGrokBotId, type TaskStagesBots } from '../task-stages-bots'
 import { DEFAULT_BOT_ALIASES } from './task-store-bot-aliases'
 import {
   TASK_STORE_SCHEMA_VERSION,
@@ -53,6 +54,11 @@ export function isStoreProjectId(value: unknown): value is string {
   return typeof value === 'string' && PROJECT_ID.test(value)
 }
 
+/** A task id prefix: 2–10 upper-case letters or digits, starting with a letter ("PAR"). */
+export function isStorePrefix(value: unknown): value is string {
+  return typeof value === 'string' && PREFIX.test(value)
+}
+
 export function isStoreBotId(value: unknown): value is string {
   return typeof value === 'string' && BOT_ID.test(value)
 }
@@ -91,7 +97,8 @@ export function seedStoreRegistry(bots: TaskStagesBots, projectId: string): Stor
   if (!project || !isStoreProjectId(project.id)) {
     return null
   }
-  const prefix = DEFAULT_PROJECT_PREFIXES[project.id] ?? project.id.slice(0, 3).toUpperCase()
+  const prefix =
+    project.prefix ?? DEFAULT_PROJECT_PREFIXES[project.id] ?? project.id.slice(0, 3).toUpperCase()
   if (!PREFIX.test(prefix)) {
     return null
   }
@@ -102,12 +109,14 @@ export function seedStoreRegistry(bots: TaskStagesBots, projectId: string): Stor
       name: b.name,
       spaces: b.spaces.map((s) => ({ machine: s.machine, space: s.space })),
       ...(b.herdrPrefix ? { herdrPrefix: b.herdrPrefix } : {}),
-      ...(DEFAULT_BOT_ALIASES[b.id] ? { aliases: [...DEFAULT_BOT_ALIASES[b.id]!] } : {})
+      ...(DEFAULT_BOT_ALIASES[b.id] ? { aliases: [...DEFAULT_BOT_ALIASES[b.id]!] } : {}),
+      ...(b.avatar ? { avatar: { ...b.avatar } } : {}),
+      ...(b.grokBotId ? { grokBotId: b.grokBotId } : {})
     }))
   if (members.length === 0) {
     return null
   }
-  const preferredLead = DEFAULT_LEAD_BOTS[project.id]
+  const preferredLead = project.leadBot ?? DEFAULT_LEAD_BOTS[project.id]
   const leadBot = members.some((b) => b.id === preferredLead) ? preferredLead! : members[0]!.id
   return {
     schemaVersion: TASK_STORE_SCHEMA_VERSION,
@@ -143,10 +152,14 @@ export function parseStoreRegistry(value: unknown, projectId: string): StoreRegi
       const space = text(sp?.space, 128)
       return machine && space ? [{ machine: machine.toLowerCase(), space }] : []
     })
+    const avatar = parseBotAvatarOverride(b.avatar)
+    const grokBotId = normalizeGrokBotId(b.grokBotId)
     bots.push({
       id: b.id,
       name: text(b.name, 200) ?? b.id,
       spaces,
+      ...(avatar ? { avatar } : {}),
+      ...(grokBotId ? { grokBotId } : {}),
       ...(text(b.herdrPrefix, 64) ? { herdrPrefix: text(b.herdrPrefix, 64)! } : {}),
       ...(Array.isArray(b.aliases)
         ? {

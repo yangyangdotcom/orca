@@ -53,7 +53,8 @@ describe('orca borca-task runtime imports', () => {
     const { files, specifiers } = runtimeGraph(ENTRY)
     expect(files.size).toBeGreaterThan(5)
     const rel = [...files].map((f) => f.slice(SRC.length + 1))
-    expect(rel.filter((f) => /task-stages-bot-avatar|task-stages-bots\.ts/.test(f))).toEqual([])
+    // The icon-free avatar core and the Bots registry are fine; the icons are not.
+    expect(rel.filter((f) => /task-stages-bot-avatar(?:-images)?\.ts$/.test(f))).toEqual([])
     expect(
       [...specifiers].filter(
         (s) => s.includes('?') || s === 'electron' || s.startsWith('electron/')

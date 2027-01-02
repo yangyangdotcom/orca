@@ -6,11 +6,18 @@
  * "bots" replaces or adds entries by id. Display-only: nothing here launches, sends or moves.
  */
 
-import { parseBotAvatarOverride, type BotAvatarOverride } from './task-stages-bot-avatar'
+import { parseBotAvatarOverride, type BotAvatarOverride } from './task-stages-bot-avatar-core'
 
 export type BotSpace = { machine: string; space: string }
 
-export type BotProject = { id: string; name: string }
+export type BotProject = {
+  id: string
+  name: string
+  /** Task store id prefix ("PAR"); seeds a new project's registry.json (docs/borca-task-store.md). */
+  prefix?: string
+  /** The project's lead bot in a new registry.json; default the first bot listed. */
+  leadBot?: string
+}
 
 export type BotDefinition = {
   id: string
@@ -21,6 +28,8 @@ export type BotDefinition = {
   herdrPrefix?: string
   /** Lane avatar overrides (initials, #hex colour, icon); see task-stages-bot-avatar.ts. */
   avatar?: BotAvatarOverride
+  /** The bot's Grok Bot id (a UUID), when its `id` is a slug. Metadata; Borca never calls Grok. */
+  grokBotId?: string
 }
 
 /** The parsed "bots" block of task-stages.json, merged with the seeded defaults. */
@@ -29,6 +38,10 @@ export type TaskStagesBotsConfig = {
   localMachine: string | null
   projects: BotProject[]
   bots: BotDefinition[]
+  /** Bot ids the config drops (`{ "id": …, "remove": true }`): never added back from the store. */
+  removed?: string[]
+  /** Add the task store's projects and bots (registry.json) to the board; default true. */
+  fromStore?: boolean
 }
 
 export type LocalMachineSource = 'config' | 'hostname' | 'unknown'
@@ -39,6 +52,9 @@ export type TaskStagesBots = {
   localMachineSource: LocalMachineSource
   projects: BotProject[]
   bots: BotDefinition[]
+  /** See TaskStagesBotsConfig. */
+  removed?: string[]
+  fromStore?: boolean
 }
 
 export const DEFAULT_BOT_PROJECTS: readonly BotProject[] = [
@@ -171,6 +187,15 @@ const MAX_SPACE = 256
 const MAX_ENTRIES = 200
 const ID = /^[a-z0-9][a-z0-9_.-]*$/i
 const MACHINE = /^[a-z0-9][a-z0-9_.-]*$/i
+/** Same rule as the task store's prefixes (task-store-registry.ts). */
+const PREFIX = /^[A-Z][A-Z0-9]{1,9}$/
+const GROK_BOT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** A Grok Bot id (UUID), lower-cased; anything else → null. */
+export function normalizeGrokBotId(value: unknown): string | null {
+  const v = text(value, 36)
+  return v && GROK_BOT_ID.test(v) ? v.toLowerCase() : null
+}
 
 type Raw = Record<string, unknown>
 
@@ -224,7 +249,14 @@ function parseProjects(value: unknown): BotProject[] {
     if (!raw || !id) {
       continue
     }
-    out.push({ id, name: text(raw.name, MAX_NAME) ?? id })
+    const prefix = text(raw.prefix, 10)
+    const leadBot = parseId(raw.leadBot)
+    out.push({
+      id,
+      name: text(raw.name, MAX_NAME) ?? id,
+      ...(prefix && PREFIX.test(prefix) ? { prefix } : {}),
+      ...(leadBot ? { leadBot } : {})
+    })
   }
   return out
 }
@@ -253,6 +285,7 @@ function parseBot(value: unknown, projects: ReadonlySet<string>): BotEntry | nul
   }
   const herdrPrefix = text(raw.herdrPrefix, MAX_SPACE)
   const avatar = parseBotAvatarOverride(raw.avatar)
+  const grokBotId = normalizeGrokBotId(raw.grokBotId)
   return {
     remove: false,
     bot: {
@@ -261,7 +294,8 @@ function parseBot(value: unknown, projects: ReadonlySet<string>): BotEntry | nul
       project,
       spaces,
       ...(herdrPrefix ? { herdrPrefix } : {}),
-      ...(avatar ? { avatar } : {})
+      ...(avatar ? { avatar } : {}),
+      ...(grokBotId ? { grokBotId } : {})
     }
   }
 }
@@ -294,15 +328,25 @@ export function parseBotsConfig(value: unknown): TaskStagesBotsConfig {
   const projects = mergeById(replace ? [] : DEFAULT_BOT_PROJECTS, parseProjects(raw.projects))
   const projectIds = new Set(projects.map((p) => p.id))
   let bots: BotDefinition[] = replace ? [] : DEFAULT_BOTS.filter((b) => projectIds.has(b.project))
+  const removed: string[] = []
   const list = Array.isArray(raw.list) ? raw.list.slice(0, MAX_ENTRIES) : []
   for (const entry of list) {
     const parsed = parseBot(entry, projectIds)
     if (!parsed) {
       continue
     }
+    if (parsed.remove) {
+      removed.push(parsed.id)
+    }
     bots = parsed.remove ? bots.filter((b) => b.id !== parsed.id) : mergeById(bots, [parsed.bot])
   }
-  return { localMachine: normalizeMachineName(raw.localMachine), projects, bots }
+  return {
+    localMachine: normalizeMachineName(raw.localMachine),
+    projects,
+    bots,
+    ...(removed.length > 0 ? { removed } : {}),
+    ...(raw.fromStore === false ? { fromStore: false } : {})
+  }
 }
 
 /**
@@ -347,7 +391,9 @@ export function resolveTaskStagesBots(
     localMachine,
     localMachineSource: config.localMachine ? 'config' : inferred ? 'hostname' : 'unknown',
     projects: config.projects,
-    bots: config.bots
+    bots: config.bots,
+    ...(config.removed ? { removed: config.removed } : {}),
+    ...(config.fromStore === false ? { fromStore: false } : {})
   }
 }
 

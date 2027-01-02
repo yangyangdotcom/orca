@@ -70,7 +70,11 @@ borca-tasks/
 }
 ```
 
-Seeded from the Bots view registry (`docs/borca-bots-view.md`: defaults plus `task-stages.json` `bots`) the first time the project opens. After that the file is authoritative for tokens and link checks; edit it to add a bot, then restart Borca (the registry is read when the store opens) to get the bot's token. Prefixes: zhy `ZHY`, duricor `DUR`, ditlo `DIT`, whippets `WHI`. Lead bots: `zhy`, `duricor`, `ditlo`, `whippets`.
+Seeded from the Bots view registry (`docs/borca-bots-view.md`: defaults plus `task-stages.json` `bots`) the first time the project opens. After that the file is authoritative for tokens and link checks. Prefixes: zhy `ZHY`, duricor `DUR`, ditlo `DIT`, whippets `WHI`; a configured project may set its own (`bots.projects[].prefix`, else the first three letters of its id). Lead bots: `zhy`, `duricor`, `ditlo`, `whippets`; a configured project may set `bots.projects[].leadBot`, else its first bot leads.
+
+Optional per bot since borca.14: `avatar` (`initials`, `color`, `image`, validated exactly like `bots.list[].avatar` in docs/borca-bots-view.md; an invalid field is dropped) and `grokBotId` (the Grok Bot UUID when `id` is a slug; metadata).
+
+**Changes apply without a restart** (since borca.14). On every config reload (within `pollSeconds`) Borca re-reads each `registry.json` whose modification time changed and loads any new `projects/<id>/` folder that has a valid `registry.json`, then writes any missing bot token. A registry that became unreadable, or that changes the project's id prefix, is refused (logged) and the one in memory is kept. The easiest way to add a bot or a project is `orca borca-task admin add-bot` (below).
 
 ### Task
 
@@ -193,6 +197,37 @@ Text output is one line per task, for example `ZHY-241 [open/review] @mayou r4 A
 Closing or cancelling a task never closes its terminals. Linking only records a tab; Borca does not start, type into or close anything in Herdr.
 
 Phase 3 adds `orca borca-task session …` for Claude sessions that Borca itself starts (docs/borca-terminals-pilot.md). The Ben-side buttons **+ New task**, **Mark done** and **Assign to bot** act through this store as admin.
+
+## Adding a bot or a project (one step)
+
+Since borca.14 a new bot, and its project when it is new, needs **no code change**: one command on the machine that holds the central store (DR4BFHS), then paste the printed `task-stages.json` snippets on the machines that need them. Borca does not have to be stopped and does not have to be restarted.
+
+```sh
+orca borca-task admin add-bot --bot <id> --name <name> --project <project> --prefix <ABC> \
+  --machine <machine> --account <claude account> [--grokbot-id <uuid>] [--avatar <png|icon|none>] \
+  [--project-name <name>] [--roots <dir>]... [--initials <AB>] [--color <#rrggbb>] \
+  [--space <machine/space>]... [--herdr-prefix <p>] [--lead] [--models opus,fable] \
+  [--central-machine desktop] [--token-file <path on the bot's machine>] [--token-dir <dir>] \
+  [--config <DR4BFHS task-stages.json>] [--store-dir <dir> | --data-dir <dir>] [--json]
+```
+
+What it does (it talks to no API and needs no token; whoever can write the store folder is Ben):
+
+1. Validates everything first and writes nothing on a refusal: safe ids (`--bot` letters, digits, `_ . -`; `--project` letters, digits, `_ -`), a `--prefix` of 2–10 upper-case letters or digits that no other project uses (the store's projects, the four default projects, and `bots.projects[].prefix` in the profile's `task-stages.json`), a bot id no other project has (store, seeded bots, config), a machine name, a `claudeAccounts` key, a Grok Bot UUID, absolute `--roots`.
+2. Mints `tokens/bots/<bot>.token` when it is missing (256 random bits, mode 0600; an existing valid token is kept). The token is never printed; its path is.
+3. Writes `projects/<project>/registry.json` atomically: for a new project with `--prefix`, the project name (`--project-name`, else the bot name without `@`) and the new bot as lead; for an existing project, the bot is added (or updated in place on a re-run; `--lead` makes it the lead bot). A different `--prefix` for an existing project is refused (ids never change prefix).
+4. The bot's avatar goes into its registry entry: `--initials` (else derived from the name) on `--color` (else a palette colour **no other bot shows**, in any project, pinned so it never moves), or `--avatar`: a PNG file (PNG signature checked, at most 1024×1024 and about 96 KB, stored as a `data:image/png;base64` URI), a bundled icon name, or `none`.
+5. Prints, for the central machine, the satellite's new project list (`taskStore.satellites.<machine>.projects`, read from DR4BFHS's `task-stages.json` when it is at `<store>/../task-stages.json` or given with `--config`), and for the bot's machine the session policy (`sessions.bots`, `sessions.projects.<project>` with `--roots`, the account and models) and the account's project list. When the bot runs on the central machine there is one snippet. `--json` prints the same as data.
+
+What Borca then does on its next config reload (within `pollSeconds`, no restart):
+
+- The store loads the new project folder (or re-reads the changed registry) and accepts the bot's token; `orca borca-task start --as <bot>` works at once on DR4BFHS.
+- Both boards (desktop and phone, on DR4BFHS and on satellites mirroring the project) get the project button, the bot's lane and its avatar from the registry (docs/borca-bots-view.md, "Projects and bots from the store"). No `bots` entry is needed in any `task-stages.json`.
+- The satellite can mirror the project and the bot can start sessions on its machine once the printed snippets are merged there (that is per-machine policy, kept explicit on purpose). Copy the token file to the path in the output (`--token-file`, default `~/.borca/<bot>.token`) on that machine.
+
+Exit codes: 0 done, 2 invalid option (nothing written), 4 conflict (prefix or bot id already used, a `--token-dir` copy that holds another token), 5 the folder is a satellite's (it mirrors the central store; run it on DR4BFHS). Example with real values: Paratant in docs/borca-rollout.md, "Adding a bot".
+
+Projects and bots can still be added through `task-stages.json` `bots` alone (with `bots.projects[].prefix`): the store seeds the registry from it the first time, and mints the tokens, also without a restart.
 
 ## For bots: the HTTP API
 
@@ -369,7 +404,8 @@ Borca-only:
 
 - `src/shared/task-stages/task-store/`: `task-store-types.ts` (schema, error codes, limits), `task-store-registry.ts` (ids, prefixes, registries), `task-store-input.ts` (request validation), `task-store-mutations.ts` and `task-store-links.ts` (pure changes and scopes), `task-store-linear-export.ts` (export file parsing), `task-store-bot-aliases.ts` (game names), `task-store-linear-import.ts` (plan, dry run, apply), `task-store-board.ts` (board data, tab matching, history search).
 - `src/main/task-stages/task-store/`: `task-store.ts` (the store), `task-store-files.ts` (atomic writes, event log, backups), `task-store-tokens.ts`, `task-store-api-server.ts`, `task-store-controller.ts` (follows config), `task-store-config.ts`, `task-store-sync.ts`.
-- `src/cli/borca-tasks/`: `borca-task-cli.ts`, `borca-task-client.ts`, `borca-task-format.ts`, `borca-task-offline-import.ts`.
+- `src/cli/borca-tasks/`: `borca-task-cli.ts`, `borca-task-client.ts`, `borca-task-format.ts`, `borca-task-offline-import.ts`, `borca-admin-add-bot.ts` (`admin add-bot`).
+- `src/shared/task-stages/task-store/task-store-roster.ts`: store-only projects and bots joining the board's bots; `TaskStore.refreshRegistries` in `task-store.ts` (registry changes without a restart).
 - Board: `src/renderer/src/task-stages/` (`store-board-cards.ts` incl. `stagesViewCards`, `use-herdr-lane-cards.tsx` + `StageLaneCardList.tsx` for the Stages view, `BotTaskRow.tsx`, the `TaskStageLaneCards` fixtures, `TaskStageBotsBoard.tsx` with the Live | History switch, `BorcaTaskHistory.tsx`, `BorcaTaskCardInfo.tsx`, store details in `HerdrTaskCard.tsx`, `storeTask`/`laneBot` on `task-stage-card-model.ts`, the `zhyTaskStore*` fixtures) and `src/main/task-stages/web-board/` (`web-board-store.ts`, `web-board-client-history.ts`, `/api/history` in `web-board-server.ts`, store cards in `web-board-model.ts` and `web-board-client.ts`).
 - Wiring in Borca files: `task-stages-config.ts` (`taskStore`), `task-stages-ipc.ts` (controller and snapshot merge), `task-stages-web-board-startup.ts` (start at launch), `src/shared/task-stages/task-stages-types.ts` (`snapshot.taskStore`), `task-stages-bot-board.ts` (`laneBot`).
 

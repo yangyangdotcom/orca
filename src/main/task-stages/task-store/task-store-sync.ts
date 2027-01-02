@@ -1,4 +1,5 @@
 import type { StoreBoardData } from '#shared/task-stages/task-store/task-store-board'
+import { withStoreRoster } from '#shared/task-stages/task-store/task-store-roster'
 import type { LinearImportOptions } from '#shared/task-stages/task-store/task-store-linear-import'
 import type { TaskStagesSnapshot } from '#shared/task-stages/task-stages-types'
 import { snapshotBots, type TaskStagesConfig } from '../task-stages-config'
@@ -38,11 +39,22 @@ export function taskStoreSyncInput(
   }
 }
 
-/** The snapshot with the store's board data (or without it while the store is off). */
+/**
+ * The snapshot with the store's board data (or without it while the store is off). Projects and
+ * bots that only the store's registries know (added with `orca borca-task admin add-bot`) join
+ * the snapshot's bots, so both boards give them lanes (task-store-roster.ts).
+ */
 export function withTaskStore(
   snapshot: TaskStagesSnapshot,
   data: StoreBoardData | undefined
 ): TaskStagesSnapshot {
   const { taskStore: _previous, ...rest } = snapshot
-  return snapshot.enabled && data ? { ...rest, taskStore: data } : rest
+  if (!snapshot.enabled || !data) {
+    return rest
+  }
+  return {
+    ...rest,
+    ...(rest.bots ? { bots: withStoreRoster(rest.bots, data) } : {}),
+    taskStore: data
+  }
 }

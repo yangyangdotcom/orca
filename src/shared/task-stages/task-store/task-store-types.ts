@@ -1,3 +1,4 @@
+import type { BotAvatarOverride } from '../task-stages-bot-avatar-core'
 /**
  * Borca task store (docs/borca-task-store.md): the on-disk schema of one project's tasks.
  *
@@ -184,6 +185,10 @@ export type StoreRegistryBot = {
   herdrPrefix?: string
   /** Game names that identify this bot in issue titles (task-store-bot-aliases.ts). */
   aliases?: string[]
+  /** Lane avatar (initials, #hex colour, bundled icon name or PNG data URI), validated on read. */
+  avatar?: BotAvatarOverride
+  /** Its Grok Bot id when `id` is a slug (metadata). */
+  grokBotId?: string
 }
 
 export type StoreRegistry = {

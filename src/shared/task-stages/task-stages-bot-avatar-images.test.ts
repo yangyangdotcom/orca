@@ -14,6 +14,7 @@ import {
   BUNDLED_BOT_AVATAR_IMAGES,
   DEFAULT_BOT_AVATAR_IMAGES
 } from './task-stages-bot-avatar-images'
+import { BUNDLED_BOT_AVATAR_NAMES } from './task-stages-bot-avatar-core'
 import {
   DEFAULT_BOTS,
   DURICOR_EMC_TOOL_BOT_ID,
@@ -174,5 +175,13 @@ describe('avatar.image override', () => {
     // A config entry that replaces a seeded bot keeps its icon (looked up by id).
     expect(looks.get('lele')!.image).toBe(BUNDLED_BOT_AVATAR_IMAGES.lele)
     expect(parseBotAvatarOverride({ image: 'none' })).toEqual({ image: 'none' })
+  })
+})
+
+describe('bundled icon names without the icons (CLI-safe core)', () => {
+  it('lists exactly the bundled icons', () => {
+    expect([...BUNDLED_BOT_AVATAR_NAMES].sort()).toEqual(
+      Object.keys(BUNDLED_BOT_AVATAR_IMAGES).sort()
+    )
   })
 })

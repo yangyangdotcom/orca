@@ -1,7 +1,11 @@
 import { randomBytes } from 'node:crypto'
 import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { StoreEvent } from '#shared/task-stages/task-store/task-store-types'
+import {
+  isStoreProjectId,
+  parseStoreRegistry
+} from '#shared/task-stages/task-store/task-store-registry'
+import type { StoreEvent, StoreRegistry } from '#shared/task-stages/task-store/task-store-types'
 import { isPlainRecord } from '#shared/validation/plain-record'
 
 const isMissing = (error: unknown): boolean => isPlainRecord(error) && error.code === 'ENOENT'
@@ -164,4 +168,61 @@ export async function backupDaily(dir: string, day: string): Promise<void> {
   for (const old of names.slice(0, Math.max(0, names.length - BACKUPS_KEPT))) {
     await rm(join(backups, old), { force: true }).catch(() => {})
   }
+}
+
+/** registry.json's modification time in a project folder; null when it cannot be read. */
+export async function registryMtime(dir: string): Promise<number | null> {
+  return stat(join(dir, REGISTRY_FILE)).then(
+    (st) => st.mtimeMs,
+    () => null
+  )
+}
+
+/**
+ * A project's registry.json if it changed since `lastMtime`: the new time and the parsed registry
+ * (null when it is no longer valid), or 'unchanged' (same time, or unreadable).
+ */
+export async function readChangedRegistry(
+  dir: string,
+  project: string,
+  lastMtime: number | undefined
+): Promise<'unchanged' | { mtime: number; registry: StoreRegistry | null }> {
+  const mtime = await registryMtime(dir)
+  if (mtime === null || mtime === lastMtime) {
+    return 'unchanged'
+  }
+  const registry = await readJsonFile(join(dir, REGISTRY_FILE))
+    .then((raw) => parseStoreRegistry(raw, project))
+    .catch(() => null)
+  return { mtime, registry }
+}
+
+/**
+ * Projects that have a valid registry.json in <root>/projects but are not in `known`: created by
+ * `orca borca-task admin add-bot` (docs/borca-task-store.md, "Adding a bot or a project"), or kept
+ * from a project task-stages.json no longer lists. A folder without a readable registry is skipped.
+ */
+export async function discoverProjectRegistries(
+  root: string,
+  known: ReadonlySet<string>
+): Promise<StoreRegistry[]> {
+  let names: string[]
+  try {
+    names = await readdir(join(root, 'projects'))
+  } catch {
+    return []
+  }
+  const out: StoreRegistry[] = []
+  for (const name of names.sort()) {
+    if (known.has(name) || !isStoreProjectId(name)) {
+      continue
+    }
+    const registry = await readJsonFile(join(root, 'projects', name, REGISTRY_FILE))
+      .then((raw) => parseStoreRegistry(raw, name))
+      .catch(() => null)
+    if (registry) {
+      out.push(registry)
+    }
+  }
+  return out
 }

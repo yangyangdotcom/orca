@@ -59,6 +59,9 @@ import {
 import {
   appendEvents,
   backupDaily,
+  discoverProjectRegistries,
+  readChangedRegistry,
+  registryMtime,
   readEventsAfter,
   readJsonFile,
   readTaskEvents,
@@ -98,6 +101,8 @@ const errorText = (error: unknown): string => errorMessage(error).slice(0, 300)
 
 export class TaskStore {
   private projects = new Map<string, Loaded>()
+  /** registry.json modification time per project when last read (refreshRegistries). */
+  private registryMtimes = new Map<string, number>()
   private queues = new Map<string, Promise<unknown>>()
   private listeners = new Set<() => void>()
 
@@ -139,8 +144,64 @@ export class TaskStore {
       const id = seed.project.id
       next.set(id, await this.loadProject(seed))
     }
+    for (const registry of await discoverProjectRegistries(this.deps.root, new Set(next.keys()))) {
+      next.set(registry.project.id, await this.loadProject(registry))
+    }
     this.projects = next
     this.changed()
+  }
+
+  /**
+   * Picks up registry.json changes without a restart (called on every config reload): a project
+   * folder added since the store opened is loaded, and a loaded project's registry.json that
+   * changed on disk (a bot added with `admin add-bot`, or Ben's edit) replaces the one in memory.
+   * A registry that became unreadable, or that changes the project's id prefix (ids would no
+   * longer match), is refused and the one in memory kept. True when anything changed.
+   */
+  async refreshRegistries(): Promise<boolean> {
+    let changed = false
+    const known = new Set(this.projects.keys())
+    for (const registry of await discoverProjectRegistries(this.deps.root, known)) {
+      const loaded = await this.loadProject(registry)
+      this.projects.set(registry.project.id, loaded)
+      this.deps.log?.(`task-store: project ${registry.project.id} added (${REGISTRY_FILE})`)
+      changed = true
+    }
+    for (const [id, p] of this.projects) {
+      if (p.kind !== 'ok') {
+        continue
+      }
+      const read = await readChangedRegistry(p.dir, id, this.registryMtimes.get(id))
+      if (read === 'unchanged') {
+        continue
+      }
+      this.registryMtimes.set(id, read.mtime)
+      const next = read.registry
+      const current = p.state.registry
+      if (!next) {
+        this.deps.log?.(
+          `task-store: ${id}: ${REGISTRY_FILE} changed but is not valid; kept the previous one`
+        )
+        continue
+      }
+      if (next.project.prefix !== current.project.prefix) {
+        this.deps.log?.(
+          `task-store: ${id}: ${REGISTRY_FILE} changes the id prefix ${current.project.prefix} to ${next.project.prefix}; refused, kept ${current.project.prefix}`
+        )
+        continue
+      }
+      if (JSON.stringify(next) !== JSON.stringify(current)) {
+        await this.serialize(id, async () => {
+          p.state = { ...p.state, registry: next }
+        })
+        this.deps.log?.(`task-store: ${id}: ${REGISTRY_FILE} reloaded`)
+        changed = true
+      }
+    }
+    if (changed) {
+      this.changed()
+    }
+    return changed
   }
 
   private async loadProject(seed: StoreRegistry): Promise<Loaded> {
@@ -171,6 +232,10 @@ export class TaskStore {
         this.deps.log?.(
           `task-store: ${id}: replayed ${newer.length} event(s) newer than ${TASKS_FILE}`
         )
+      }
+      const mtime = await registryMtime(dir)
+      if (mtime !== null) {
+        this.registryMtimes.set(id, mtime)
       }
       return { kind: 'ok', dir, state: { registry, file } }
     } catch (error) {

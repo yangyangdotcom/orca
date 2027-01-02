@@ -12,7 +12,12 @@ import {
 import { storeBoardCards } from './store-board-cards'
 import { HerdrTaskCard } from './HerdrTaskCard'
 import { BorcaNewTaskButton } from './BorcaTaskActions'
-import { ditloTrustSnapshot, mirrorSnapshot, trustSnapshot } from './bots-board-remote-fixtures'
+import {
+  ditloTrustSnapshot,
+  mirrorSnapshot,
+  paratantSnapshot,
+  trustSnapshot
+} from './bots-board-remote-fixtures'
 
 const BORCA_OUTPUT = [
   '⏺ Update(src/brade/results.ts)',
@@ -207,6 +212,28 @@ export const centralDitloSatelliteTrust = defineFixture({
   },
   render: () => (
     <div className="bg-background p-3" style={{ height: 560 }}>
+      <TaskStageBotsBoard />
+    </div>
+  )
+})
+
+function seedSnapshot(selection: string, snapshot: () => ReturnType<typeof trustSnapshot>) {
+  return (): void => {
+    seed(selection, 'sessions')()
+    Reflect.set(window.api, 'taskStages', {
+      ...(Reflect.get(window.api, 'taskStages') as object),
+      snapshot: async () => snapshot()
+    })
+    useTaskStagesStore.setState({ snapshot: snapshot() })
+  }
+}
+
+/** Paratant, added with `admin add-bot` only: its project button, lane and PA badge. */
+export const configOnlyParatant = defineFixture({
+  width: 1100,
+  setup: seedSnapshot('paratant', paratantSnapshot),
+  render: () => (
+    <div className="bg-background p-3" style={{ height: 480 }}>
       <TaskStageBotsBoard />
     </div>
   )

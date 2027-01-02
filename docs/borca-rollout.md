@@ -222,6 +222,17 @@ From DR4BFHS `%APPDATA%\borca\profiles\<profile>\borca-tasks\tokens\` to each ma
 
 Desktop bots keep using the token files in the store folder (the CLI's default). Rotate a token by deleting it on DR4BFHS (a new one is written on the next reload) and copying it again.
 
+## Adding a bot
+
+Since borca.14 adding a bot or a project is one command on DR4BFHS plus pasting the snippets it prints; no code change, no restart (details: docs/borca-task-store.md, "Adding a bot or a project").
+
+1. On DR4BFHS: `"C:/Users/User/AppData/Local/Programs/Orca/resources/bin/orca.cmd" borca-task admin add-bot --bot <id> --name "<@Name>" --project <project> --prefix <ABC> --machine <machine> --account <claude account> --roots "<folder root on that machine>" [--grokbot-id <uuid>] [--initials <AB> | --avatar <png>] --token-file <path on that machine>`. It creates the project's `registry.json` (or adds the bot to it), mints `tokens\bots\<bot>.token`, picks a badge colour no other bot shows, and prints the snippets.
+2. Within `pollSeconds` the DR4BFHS board shows the project button and the bot's lane (desktop and phone), and the bot's token works there.
+3. Bot on a satellite: merge the printed DR4BFHS snippet (`taskStore.satellites.<machine>.projects` gains the project) and, on that machine, the printed session snippet (`sessions.bots`, `sessions.projects.<project>`, the project added to `claudeAccounts.<account>.projects`). Copy the token file to the printed path (`chmod 600`). The satellite's board shows the lane from its next mirror; sessions start there from then on.
+4. Send the bot its rules block (same shape as the others, below).
+
+Borca never needs restarting for this: the store re-reads registries and loads new project folders on every config reload, and `task-stages.json` changes apply on the next reload as before.
+
 ## CLI
 
 | OS      | Path                                                               |
@@ -312,6 +323,8 @@ What the tests check (fixture data only):
 This is application-level separation (spec 4.2): processes of the same OS user can read each other's files and tokens.
 
 ## Code map
+
+borca.14: `src/cli/borca-tasks/borca-admin-add-bot.ts` (`admin add-bot`), `src/shared/task-stages/task-store/task-store-roster.ts`, `src/shared/task-stages/task-stages-bot-avatar-core.ts`, `RemoteLiveBoard` publishing (`remote-live.ts`), tests `borca-satellite-board.test.ts`, `borca-add-bot-board.test.ts`, `borca-admin-add-bot.test.ts`.
 
 Borca-only, new: `src/main/task-stages/remote/` (`central-machine-api.ts`, `remote-live.ts`, `central-client.ts`, `central-link.ts`, `satellite-session-store.ts`, `satellite-api-server.ts`, `satellite-controller.ts`), `src/main/task-stages/task-store/task-store-session-routes.ts`, `src/main/task-stages/sessions/` (`borca-session-account.ts`, `borca-session-trust.ts`, `borca-session-view.ts`, `borca-session-checks.ts`), `src/shared/task-stages/task-store/task-api-transport.ts`, `src/renderer/src/task-stages/` (`BorcaStoreSource.tsx`, `use-borca-task-providers.ts`, `bots-board-remote-fixtures.ts`).
 

@@ -14,6 +14,8 @@ import {
 import { dryRunImportOffline } from './borca-task-offline-import'
 import { formatTask, formatTaskList, formatImportReport, formatEvents } from './borca-task-format'
 import { BORCA_SESSION_USAGE, runSessionCommand } from './borca-session-cli'
+import { ADMIN_USAGE } from './borca-admin-add-bot'
+import { ADMIN_VALUE_FLAGS, runAdminCommand } from './borca-admin-cli'
 
 /**
  * `orca borca-task …`: the bots' command for Borca's task store (docs/borca-task-store.md).
@@ -42,6 +44,8 @@ Commands:
   events  <id>
   import  --file <export.json> [--dry-run] [--offline]   (Ben: --as admin)
   session <start|list|get|read|send|wait|close|backend> …  (Borca terminals; see session --help)
+  admin add-bot --bot <id> --name <n> --project <p> --machine <m> --account <a> [--prefix <ABC>] …
+          (Ben, on the central store's machine; no Borca API needed; see admin --help)
 
 Every write takes --if-revision <n> to refuse a stale update.
 Options: --json  --token-file <f>  --url <http://127.0.0.1:6791>  --store-dir <dir>
@@ -94,7 +98,8 @@ const VALUE_FLAGS = new Set([
   'backend',
   'task',
   'if',
-  'bot'
+  'bot',
+  ...ADMIN_VALUE_FLAGS
 ])
 const BOOL_FLAGS = new Set([
   'json',
@@ -105,9 +110,10 @@ const BOOL_FLAGS = new Set([
   'offline',
   'all',
   'help',
-  'trust-folder'
+  'trust-folder',
+  'lead'
 ])
-const REPEATABLE = new Set(['pr', 'remove-pr'])
+const REPEATABLE = new Set(['pr', 'remove-pr', 'roots', 'space'])
 
 export type ParsedArgs = {
   command: string | null
@@ -444,6 +450,17 @@ async function runCommand(io: Io, args: ParsedArgs): Promise<string> {
   if (args.command === 'import' && args.bools.has('offline')) {
     return offlineImport(io, args, json)
   }
+  if (args.command === 'admin') {
+    return runAdminCommand({
+      positionals: args.positionals,
+      value: (name) => value(args, name),
+      values: (name) => args.values.get(name) ?? [],
+      bool: (name) => args.bools.has(name),
+      cwd: io.cwd,
+      env: io.env,
+      json
+    })
+  }
   const handler = args.command ? HANDLERS[args.command] : undefined
   if (!handler) {
     throw new TaskCliError(
@@ -484,6 +501,10 @@ export async function runBorcaTaskCli(
   try {
     const args = parseTaskCliArgs(argv)
     json = args.bools.has('json')
+    if (args.command === 'admin' && (args.bools.has('help') || args.positionals.length === 0)) {
+      full.stdout(ADMIN_USAGE)
+      return args.bools.has('help') ? EXIT.ok : EXIT.usage
+    }
     if (args.command === 'session' && (args.bools.has('help') || args.positionals.length === 0)) {
       full.stdout(BORCA_SESSION_USAGE)
       return args.bools.has('help') ? EXIT.ok : EXIT.usage

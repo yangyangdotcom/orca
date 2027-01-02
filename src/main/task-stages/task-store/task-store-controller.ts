@@ -210,6 +210,12 @@ export class TaskStoreController {
       this.deps.onChange()
     }
     const running = this.running
+    // registry.json changes (admin add-bot, Ben's edits) apply now, not after a restart.
+    await running.store
+      .refreshRegistries()
+      .catch((error: unknown) =>
+        this.logOnce(`task-store: registries not refreshed: ${String(error)}`)
+      )
     try {
       this.tokens = await loadTaskStoreTokens(root, running.store.registries())
     } catch (error) {
