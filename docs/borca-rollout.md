@@ -86,7 +86,7 @@ The blocks below are the ones the tests start sessions with (`src/main/task-stag
   "api": { "tailscale": true },
   "satellites": {
     "mac-mini": { "projects": ["zhy"] },
-    "macbook": { "projects": ["duricor", "ditlo", "whippets"] }
+    "macbook": { "projects": ["duricor", "ditlo", "whippets", "paratant"] }
   }
 },
 "claudeAccounts": {
@@ -176,13 +176,13 @@ Borca borca.8 is installed; update it to the Phase 4 build first (Ben).
     "label": "personal",
     "default": true,
     "email": "<personal Claude login e-mail>",
-    "projects": ["ditlo", "whippets"]
+    "projects": ["ditlo", "whippets", "paratant"]
   }
 },
 "sessions": {
   "enabled": true,
   "machine": "macbook",
-  "bots": { "duricor": "borca", "ditlo": "borca", "whippets": "borca" },
+  "bots": { "duricor": "borca", "ditlo": "borca", "whippets": "borca", "paratant": "borca" },
   "projects": {
     "duricor": {
       "machines": ["macbook"],
@@ -201,6 +201,12 @@ Borca borca.8 is installed; update it to the Phase 4 build first (Ben).
       "roots": { "macbook": ["/Users/bnai/Documents/whippets*"] },
       "claudeAccount": "personal",
       "models": ["opus", "fable"]
+    },
+    "paratant": {
+      "machines": ["macbook"],
+      "roots": { "macbook": ["/Users/bnai/Documents/paratant*"] },
+      "claudeAccount": "personal",
+      "models": ["opus", "fable"]
     }
   }
 }
@@ -215,10 +221,10 @@ Borca borca.8 is installed; update it to the Phase 4 build first (Ben).
 
 From DR4BFHS `%APPDATA%\borca\profiles\<profile>\borca-tasks\tokens\` to each machine, outside any repo (for example `~/.borca/`, `chmod 700 ~/.borca`, `chmod 600` each file):
 
-| Machine  | Machine token                                        | Bot tokens                                                      |
-| -------- | ---------------------------------------------------- | --------------------------------------------------------------- |
-| mac-mini | `machines\mac-mini.token` → `mac-mini.machine.token` | `bots\zhy.token`, `bots\vision.token`                           |
-| MacBook  | `machines\macbook.token` → `macbook.machine.token`   | `bots\duricor.token`, `bots\ditlo.token`, `bots\whippets.token` |
+| Machine  | Machine token                                        | Bot tokens                                                                                                            |
+| -------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| mac-mini | `machines\mac-mini.token` → `mac-mini.machine.token` | `bots\zhy.token`, `bots\vision.token`                                                                                 |
+| MacBook  | `machines\macbook.token` → `macbook.machine.token`   | `bots\duricor.token`, `bots\ditlo.token`, `bots\whippets.token`, `bots\paratant.token` (after `admin add-bot`, below) |
 
 Desktop bots keep using the token files in the store folder (the CLI's default). Rotate a token by deleting it on DR4BFHS (a new one is written on the next reload) and copying it again.
 
@@ -232,6 +238,54 @@ Since borca.14 adding a bot or a project is one command on DR4BFHS plus pasting 
 4. Send the bot its rules block (same shape as the others, below).
 
 Borca never needs restarting for this: the store re-reads registries and loads new project folders on every config reload, and `task-stages.json` changes apply on the next reload as before.
+
+### Paratant (MacBook, project Paratant)
+
+Ben's personal map-centric social app (iPhone and Android), Grok Bot `2b015486-52ab-4d43-9986-25b1920c76bc`. Bot and project id `paratant`, display name `@Paratant`, project `Paratant`, prefix `PAR`, runs on the MacBook on the personal Claude account (as Ditlo and Whippets), folders `/Users/bnai/Documents/paratant*`, badge **PA** on blue `#1d4ed8` (no seeded bot shows blue; no icon exists, none is invented). Paratant is **not** in the code's seeded bots (`DEFAULT_BOTS`): it comes from the store registry alone, which is the point.
+
+1. On DR4BFHS (Borca running, nothing to stop):
+
+   ```sh
+   "C:/Users/User/AppData/Local/Programs/Orca/resources/bin/orca.cmd" borca-task admin add-bot --bot paratant --name "@Paratant" --project paratant --project-name Paratant --prefix PAR --machine macbook --account personal --roots "/Users/bnai/Documents/paratant*" --grokbot-id 2b015486-52ab-4d43-9986-25b1920c76bc --initials PA --color "#1d4ed8" --token-file /Users/bnai/.borca/paratant.token
+   ```
+
+   It writes `%APPDATA%\borca\profiles\<profile>\borca-tasks\projects\paratant\registry.json` and `tokens\bots\paratant.token`, and prints the two snippets below (it reads the current satellites from the profile's `task-stages.json`).
+
+2. DR4BFHS `task-stages.json`: add `"paratant"` to the MacBook satellite (the full DR4BFHS block above already has it):
+
+   ```json
+   "taskStore": {
+     "satellites": {
+       "macbook": { "projects": ["duricor", "ditlo", "whippets", "paratant"] }
+     }
+   }
+   ```
+
+3. MacBook `task-stages.json` (the full MacBook block above already has it):
+
+   ```json
+   "claudeAccounts": {
+     "personal": { "label": "personal", "default": true, "email": "<personal Claude login e-mail>", "projects": ["ditlo", "whippets", "paratant"] }
+   },
+   "sessions": {
+     "bots": { "paratant": "borca" },
+     "projects": {
+       "paratant": {
+         "machines": ["macbook"],
+         "roots": { "macbook": ["/Users/bnai/Documents/paratant*"] },
+         "claudeAccount": "personal",
+         "models": ["opus", "fable"]
+       }
+     }
+   }
+   ```
+
+4. Copy `tokens\bots\paratant.token` to `/Users/bnai/.borca/paratant.token` on the MacBook (`chmod 600`).
+5. Send @Paratant its rules block (below, and in [borca-rollout-bot-rules.md](borca-rollout-bot-rules.md)).
+
+No `bots` entry is needed on either machine: the Paratant button, the @Paratant lane and its PA badge come from the registry (and from the mirror on the MacBook). To list it in config anyway (for example before running `add-bot`), the equivalent is `"bots": { "projects": [{ "id": "paratant", "name": "Paratant", "prefix": "PAR" }], "list": [{ "id": "paratant", "name": "@Paratant", "project": "paratant", "spaces": ["macbook/paratant"], "herdrPrefix": "paratant", "grokBotId": "2b015486-52ab-4d43-9986-25b1920c76bc", "avatar": { "initials": "PA", "color": "#1d4ed8" } }] }`, then the store seeds the registry from it (and mints the token) on the next reload.
+
+Checked in tests: `borca-add-bot-board.test.ts` (this flow against a real central store and MacBook satellite, with fixture folders), `borca-session-accounts-launch.test.ts` (Paratant starts through Orca's real `createTerminal` on the MacBook block above, on the default login without `CLAUDE_CONFIG_DIR`, and is refused in Ditlo's folders and Ditlo in Paratant's).
 
 ## CLI
 
@@ -277,7 +331,7 @@ Borca never needs restarting for this: the store re-reads registries and loads n
 
 Send each bot its block at cutover, after its machine's config is in place. `<CLI>` is the path for that machine (table above).
 
-**Ready-to-send text:** [borca-rollout-bot-rules.md](borca-rollout-bot-rules.md) has all eleven blocks fully expanded (shared core included, each bot's CLI path, `--as` id and token flags filled in; DR4BFHS uses `"C:/Users/User/AppData/Local/Programs/Orca/resources/bin/orca.cmd"`). Send from there; the blocks below are the template it was written from.
+**Ready-to-send text:** [borca-rollout-bot-rules.md](borca-rollout-bot-rules.md) has all twelve blocks fully expanded (shared core included, each bot's CLI path, `--as` id and token flags filled in; DR4BFHS uses `"C:/Users/User/AppData/Local/Programs/Orca/resources/bin/orca.cmd"`). Send from there; the blocks below are the template it was written from.
 
 ### Shared core (goes into every block below)
 
@@ -311,6 +365,10 @@ Send each bot its block at cutover, after its machine's config is in place. `<CL
 ### @Whippets (MacBook, project Whippets)
 
 > You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as whippets --token-file ~/.borca/whippets.token`. Your sessions run on the MacBook in `~/Documents/whippets*` folders, on Ben's personal Claude account (the default login), never the Duricor account. If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions. [shared core]
+
+### @Paratant (MacBook, project Paratant)
+
+> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as paratant --token-file ~/.borca/paratant.token`. Your sessions run on the MacBook in `~/Documents/paratant*` folders, on Ben's personal Claude account (the default login), never the Duricor account. If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions. [shared core]
 
 ## Isolation
 

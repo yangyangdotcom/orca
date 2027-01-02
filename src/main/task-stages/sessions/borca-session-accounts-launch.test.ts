@@ -27,6 +27,7 @@ import {
   dr4bfhsConfig,
   macMiniConfig,
   macbookConfig,
+  PARATANT_REGISTRY,
   machineFs
 } from './borca-rollout-configs.test-support'
 
@@ -50,7 +51,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'borca-accounts-launch-'))
   store = new TaskStore({
     root: join(root, 'store'),
-    seedRegistries: () => FIXTURE_PROJECTS.map(fixtureRegistry),
+    seedRegistries: () => [...FIXTURE_PROJECTS.map(fixtureRegistry), PARATANT_REGISTRY],
     now: () => FIXTURE_NOW
   })
   await store.open()
@@ -224,7 +225,8 @@ describe('MacBook (posix): Duricor on its own folder, Ditlo and Whippets on the 
 
   it.each([
     ['ditlo', '/Users/bnai/Documents/ditlo-web'],
-    ['whippets', '/Users/bnai/Documents/whippets-app']
+    ['whippets', '/Users/bnai/Documents/whippets-app'],
+    ['paratant', '/Users/bnai/Documents/paratant-ios']
   ])('@%s starts without CLAUDE_CONFIG_DIR and removes an inherited one', async (bot, cwd) => {
     setPlatform('darwin')
     const m = machine(macbookConfig(), machineFs('macbook'), fakeProbe('/Users/bnai', logins))
@@ -281,7 +283,9 @@ describe('MacBook (posix): Duricor on its own folder, Ditlo and Whippets on the 
     const m = machine(config, machineFs('macbook'), fakeProbe('/Users/bnai', logins))
     expect(
       await refusedReason(m.startFor('duricor', 'duricor', '/Users/bnai/Documents/duricor-wpt'))
-    ).toMatch(/account-refused:Claude account personal serves ditlo, whippets, not duricor/)
+    ).toMatch(
+      /account-refused:Claude account personal serves ditlo, whippets, paratant, not duricor/
+    )
     expect(
       await refusedReason(m.startFor('ditlo', 'ditlo', '/Users/bnai/Documents/ditlo-web'))
     ).toMatch(/account-refused:Claude account duricor serves duricor, not ditlo/)
@@ -296,6 +300,13 @@ describe('MacBook (posix): Duricor on its own folder, Ditlo and Whippets on the 
     expect(await refusedReason(real.startFor('ditlo', 'ditlo', '/Users/bnai/Documents'))).toMatch(
       /cwd-not-allowed/
     )
+    // Paratant and Ditlo share the account, never each other's folders.
+    expect(
+      await refusedReason(real.startFor('paratant', 'paratant', '/Users/bnai/Documents/ditlo-web'))
+    ).toMatch(/cwd-not-allowed/)
+    expect(
+      await refusedReason(real.startFor('ditlo', 'ditlo', '/Users/bnai/Documents/paratant-ios'))
+    ).toMatch(/cwd-not-allowed/)
     expect([...m.spawned(), ...real.spawned()]).toHaveLength(0)
   })
 

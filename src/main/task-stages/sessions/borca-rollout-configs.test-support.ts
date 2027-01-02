@@ -14,6 +14,25 @@ export const MACBOOK_DURICOR_ACCOUNT = '/Users/bnai/.claude-duricor-fixture'
 
 const ZHY_MODELS = ['opus', 'fable']
 
+/**
+ * The registry.json `orca borca-task admin add-bot` writes for Paratant (docs/borca-rollout.md,
+ * "Adding a bot"): not a seeded project, so the store gets it from this file alone.
+ */
+export const PARATANT_REGISTRY = {
+  schemaVersion: 1,
+  project: { id: 'paratant', name: 'Paratant', prefix: 'PAR', leadBot: 'paratant' },
+  bots: [
+    {
+      id: 'paratant',
+      name: '@Paratant',
+      spaces: [{ machine: 'macbook', space: 'paratant' }],
+      herdrPrefix: 'paratant',
+      avatar: { initials: 'PA', color: '#1d4ed8' },
+      grokBotId: '2b015486-52ab-4d43-9986-25b1920c76bc'
+    }
+  ]
+}
+
 /** DESKTOP-DR4BFHS: the central store, six zhy game bots. */
 export function dr4bfhsConfig(): Record<string, unknown> {
   return {
@@ -23,7 +42,7 @@ export function dr4bfhsConfig(): Record<string, unknown> {
       api: { tailscale: true },
       satellites: {
         'mac-mini': { projects: ['zhy'] },
-        macbook: { projects: ['duricor', 'ditlo', 'whippets'] }
+        macbook: { projects: ['duricor', 'ditlo', 'whippets', 'paratant'] }
       }
     },
     claudeAccounts: {
@@ -82,7 +101,10 @@ export function macMiniConfig(): Record<string, unknown> {
   }
 }
 
-/** MacBook: @Duricor (its own account), @Ditlo and @Whippets (the default ~/.claude login). */
+/**
+ * MacBook: @Duricor (its own account), @Ditlo, @Whippets and @Paratant (the default ~/.claude
+ * login). Paratant's project and bot come from `orca borca-task admin add-bot` (PARATANT_REGISTRY).
+ */
 export function macbookConfig(): Record<string, unknown> {
   return {
     enabled: true,
@@ -99,13 +121,13 @@ export function macbookConfig(): Record<string, unknown> {
         label: 'personal',
         default: true,
         email: FIXTURE_PERSONAL_EMAIL,
-        projects: ['ditlo', 'whippets']
+        projects: ['ditlo', 'whippets', 'paratant']
       }
     },
     sessions: {
       enabled: true,
       machine: 'macbook',
-      bots: { duricor: 'borca', ditlo: 'borca', whippets: 'borca' },
+      bots: { duricor: 'borca', ditlo: 'borca', whippets: 'borca', paratant: 'borca' },
       projects: {
         duricor: {
           machines: ['macbook'],
@@ -122,6 +144,12 @@ export function macbookConfig(): Record<string, unknown> {
         whippets: {
           machines: ['macbook'],
           roots: { macbook: ['/Users/bnai/Documents/whippets*'] },
+          claudeAccount: 'personal',
+          models: ZHY_MODELS
+        },
+        paratant: {
+          machines: ['macbook'],
+          roots: { macbook: ['/Users/bnai/Documents/paratant*'] },
           claudeAccount: 'personal',
           models: ZHY_MODELS
         }
@@ -155,6 +183,7 @@ export const EXISTING_FOLDERS: Record<string, readonly string[]> = {
     '/Users/bnai/Documents/duricor-wpt',
     '/Users/bnai/Documents/ditlo-web',
     '/Users/bnai/Documents/whippets-app',
+    '/Users/bnai/Documents/paratant-ios',
     '/Users/bnai/.claude',
     MACBOOK_DURICOR_ACCOUNT
   ]

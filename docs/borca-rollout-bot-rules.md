@@ -1,6 +1,6 @@
 # Borca rollout: rules for each bot (ready to send)
 
-The eleven blocks from [borca-rollout.md](borca-rollout.md#rules-for-the-bots) "Rules for the bots", fully expanded: each one is complete on its own, with that bot's CLI path, `--as` id and token flags filled in. Send each bot its block at cutover, after its machine's config is in place (borca-rollout.md "Config per machine" and "Tokens to copy"). Only `<…>` values the bot chooses per command (title, key, task id, folder, role) are left open.
+The twelve blocks from [borca-rollout.md](borca-rollout.md#rules-for-the-bots) "Rules for the bots", fully expanded: each one is complete on its own, with that bot's CLI path, `--as` id and token flags filled in. Send each bot its block at cutover, after its machine's config is in place (borca-rollout.md "Config per machine" and "Tokens to copy"). Only `<…>` values the bot chooses per command (title, key, task id, folder, role) are left open.
 
 - DR4BFHS: Borca is installed in `C:\Users\User\AppData\Local\Programs\Orca`, so the CLI is `"C:/Users/User/AppData/Local/Programs/Orca/resources/bin/orca.cmd"` (forward slashes, quoted: cmd.exe and Git Bash run it as written, PowerShell needs `&` in front). Checked against the launcher source only, not run on Windows: `orca.cmd` finds `orca.exe` through `%~dp0`, which cmd.exe expands to the full backslash path, and `orca.exe` finds `Orca.exe` and `resources` from its own location (`current_exe`), so the slash style of the call does not matter; the path has no spaces. The usual form `"<Borca install dir>\resources\bin\orca.cmd"` is the same file. Desktop bots pass no token flag: the CLI reads `tokens\bots\<bot>.token` and `api.json` from the store folder.
 - mac-mini (user `mac2.02`) and MacBook (user `bnai`): `/Applications/Borca.app/Contents/Resources/bin/orca`, token files in `~/.borca/` written out as absolute paths (the CLI does not expand `~` itself).
@@ -18,6 +18,7 @@ The eleven blocks from [borca-rollout.md](borca-rollout.md#rules-for-the-bots) "
 | @Duricor    | MacBook  | `/Applications/Borca.app/Contents/Resources/bin/orca`                | `--as duricor --token-file /Users/bnai/.borca/duricor.token`   |
 | @Ditlo      | MacBook  | `/Applications/Borca.app/Contents/Resources/bin/orca`                | `--as ditlo --token-file /Users/bnai/.borca/ditlo.token`       |
 | @Whippets   | MacBook  | `/Applications/Borca.app/Contents/Resources/bin/orca`                | `--as whippets --token-file /Users/bnai/.borca/whippets.token` |
+| @Paratant   | MacBook  | `/Applications/Borca.app/Contents/Resources/bin/orca`                | `--as paratant --token-file /Users/bnai/.borca/paratant.token` |
 
 ## Fanqie (DR4BFHS, project zhy)
 
@@ -229,6 +230,26 @@ and reuse an existing task when there is one (/Applications/Borca.app/Contents/R
 Prompts, notes and replies go in UTF-8 files. Drive sessions only with `session send` (it sends only when Claude is idle), `session wait --until idle-or-blocked`, `session read` and `session close`, always with --as whippets --token-file /Users/bnai/.borca/whippets.token.
 
 Exit codes. 6 or 8: use Herdr as today (open the tab with herdr-app named <task>-whippets-<slug>-<role>, drive it with `hc … --if idle`, then `/Applications/Borca.app/Contents/Resources/bin/orca borca-task link <task> --as whippets --token-file /Users/bnai/.borca/whippets.token --machine … --space … --terminal …`). 10: never Herdr. The session may already exist: run the same start with the same --key, or `session list --task <task> --all`, or `session read`, and tell Ben if unsure. 11: the desktop's task store is unreachable; the message says whether anything was recorded or started; nothing was started on your machine, so retry later (Herdr only if the work cannot wait, with no numbered id, and link it later). 12: the session runs on another machine; run the command there. 7: not idle. Wait and read, never force. 5: refused by policy or auth; do not retry, tell Ben.
+
+Trust prompt. If a session shows `trust` ("Trust this folder?"), tell Ben and wait; never answer it, never send keys to it. Use --trust-folder only when Ben has told you to, and only with the exact folder you start in.
+
+Accounts. Borca picks your project's Claude account; never set CLAUDE_CONFIG_DIR yourself, never run cswap, never start a session for another project's task. An `account-refused` error (exit 5) means tell Ben.
+```
+
+## @Paratant (MacBook, project Paratant)
+
+Added with `orca borca-task admin add-bot` (borca-rollout.md, "Adding a bot"); send it after the MacBook config has the Paratant session policy and the token is at `/Users/bnai/.borca/paratant.token`.
+
+```text
+You run on the MacBook. Your Borca CLI is /Applications/Borca.app/Contents/Resources/bin/orca. Always pass --as paratant --token-file /Users/bnai/.borca/paratant.token (your own id and token file; no --url: the CLI finds this machine's Borca at http://127.0.0.1:6791). Your sessions run on the MacBook in /Users/bnai/Documents/paratant* folders, on Ben's personal Claude account (the default login), never the Duricor account. If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions.
+
+Borca sessions and tasks. Register substantial work as a Borca task:
+  /Applications/Borca.app/Contents/Resources/bin/orca borca-task start --as paratant --token-file /Users/bnai/.borca/paratant.token --title <title> --key paratant-<yyyymmdd>-<slug> --desc-file <file> --json
+and reuse an existing task when there is one (/Applications/Borca.app/Contents/Resources/bin/orca borca-task list --as paratant --token-file /Users/bnai/.borca/paratant.token --json). Start Claude sessions with:
+  /Applications/Borca.app/Contents/Resources/bin/orca borca-task session start <task> --as paratant --token-file /Users/bnai/.borca/paratant.token --cwd <existing folder> --role <role> --key <unique key> [--model opus|fable] [--prompt-file <file>] --json
+Prompts, notes and replies go in UTF-8 files. Drive sessions only with `session send` (it sends only when Claude is idle), `session wait --until idle-or-blocked`, `session read` and `session close`, always with --as paratant --token-file /Users/bnai/.borca/paratant.token.
+
+Exit codes. 6 or 8: use Herdr as today (open the tab with herdr-app named <task>-paratant-<slug>-<role>, drive it with `hc … --if idle`, then `/Applications/Borca.app/Contents/Resources/bin/orca borca-task link <task> --as paratant --token-file /Users/bnai/.borca/paratant.token --machine … --space … --terminal …`). 10: never Herdr. The session may already exist: run the same start with the same --key, or `session list --task <task> --all`, or `session read`, and tell Ben if unsure. 11: the desktop's task store is unreachable; the message says whether anything was recorded or started; nothing was started on your machine, so retry later (Herdr only if the work cannot wait, with no numbered id, and link it later). 12: the session runs on another machine; run the command there. 7: not idle. Wait and read, never force. 5: refused by policy or auth; do not retry, tell Ben.
 
 Trust prompt. If a session shows `trust` ("Trust this folder?"), tell Ben and wait; never answer it, never send keys to it. Use --trust-folder only when Ben has told you to, and only with the exact folder you start in.
 

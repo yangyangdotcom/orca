@@ -134,6 +134,8 @@ describe('admin add-bot: a new project and its first bot', () => {
     const color = registry!.bots[0]!.avatar!.color!
     expect(BOT_AVATAR_PALETTE).toContain(color)
     expect([...botAvatarColors(DEFAULT_BOTS).values()]).not.toContain(color)
+    // The value docs/borca-rollout.md pins for Paratant (--color "#1d4ed8").
+    expect(color).toBe('#1d4ed8')
     // The token: 256 bits, 0600, never printed.
     const tokenPath = String(r.out.tokenPath)
     expect(tokenPath).toBe(join(store, 'tokens', 'bots', 'paratant.token'))
