@@ -84,7 +84,11 @@ describe('where ▶ Start session shows', () => {
     const zhy = lane('zhy').querySelector('[data-borca-start="zhy"]')!
     expect(zhy.getAttribute('data-borca-start-state')).toBe('herdr')
     expect(zhy.querySelector('button')!.disabled).toBe(true)
-    expect(zhy.textContent).toContain("@zhy's sessions use Herdr on this machine")
+    // borca.16: the reason is the button's tooltip, not a line under every lane.
+    expect(zhy.querySelector('button')!.title).toContain(
+      "@zhy's sessions use Herdr on this machine"
+    )
+    expect(zhy.textContent).toBe('▶ Start session')
   })
 
   it('not at all while sessions are off (no start info in the board data)', () => {
@@ -114,9 +118,9 @@ describe('where ▶ Start session shows', () => {
     const start = container.querySelector('[data-borca-start="ditlo"]')!
     expect(start.getAttribute('data-borca-start-state')).toBe('elsewhere')
     expect(start.querySelector('button')!.disabled).toBe(true)
-    expect(start.querySelector('[data-borca-start-hint]')!.textContent).toBe(
-      "Start it from the MacBook's Borca"
-    )
+    const button = start.querySelector('button')!
+    expect(button.title).toBe("Start it from the MacBook's Borca")
+    expect(button.getAttribute('data-borca-start-hint')).toBe("Start it from the MacBook's Borca")
   })
 
   it('on a satellite mirror too (no + New task there)', () => {

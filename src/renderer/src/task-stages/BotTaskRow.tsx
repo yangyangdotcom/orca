@@ -3,30 +3,16 @@ import { useTranslate } from '@/i18n/use-translate'
 import { splitTaskKey } from '#shared/task-stages/task-stages-bot-board'
 import { cardLiveProgress, formatElapsed } from '#shared/task-stages/task-stages-live-progress'
 import { liveStateWord } from '#shared/task-stages/sessions/borca-session-tabs'
-import type { TaskStage } from '#shared/task-stages/task-stages-types'
 import { HerdrTaskCard } from './HerdrTaskCard'
 import { TaskStageFlagBadge } from './TaskStageFlagBadge'
 import type { TaskStageCardModel } from './task-stage-card-model'
 import { useSecondClock } from './use-second-clock'
+import { useStageLabel } from './use-stage-label'
 
 /**
  * A compact one-line task row (Bots view "other tasks", and tab-less store tasks in the Stages
  * view): key chip, title, stage, live state. Click opens the full card in place.
  */
-
-function useStageLabel(): (stage: TaskStage) => string {
-  const t = useTranslate()
-  return (stage) =>
-    stage === 'plan'
-      ? t('taskStages.bots.stagePlan', 'Plan')
-      : stage === 'build'
-        ? t('taskStages.bots.stageBuild', 'Build')
-        : stage === 'review'
-          ? t('taskStages.bots.stageReview', 'Review')
-          : stage === 'needs-you'
-            ? t('taskStages.bots.stageNeedsYou', 'Needs you')
-            : t('taskStages.bots.stageDone', 'Done')
-}
 
 export function Since({ since }: { since: number | null }): React.JSX.Element | null {
   const now = useSecondClock(since !== null)

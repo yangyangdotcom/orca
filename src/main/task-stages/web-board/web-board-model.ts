@@ -38,6 +38,17 @@ import {
   type TaskStagesSnapshot
 } from '../../../shared/task-stages/task-stages-types'
 import { webStoreCards, type WebStoreInfo } from './web-board-store'
+import {
+  laneLiveness,
+  type BotLiveness
+} from '../../../shared/task-stages/task-stages-bot-overview'
+import {
+  webBoardOverviews,
+  webBoardSource,
+  webTaskFacts,
+  type WebBoardSource,
+  type WebOverview
+} from './web-board-overview'
 
 /**
  * What the phone board shows: the Herdr cards of the desktop board with their stage, flag,
@@ -93,6 +104,8 @@ export type WebBotLane = {
    */
   avatar: BotAvatarLook
   state: BotLaneState
+  /** borca.16: what the bot's sessions do ("No open session", never "Idle" without one). */
+  liveness: BotLiveness
   since: number | null
   needsYou: number
   total: number
@@ -116,6 +129,10 @@ export type WebBoardBots = {
   localMachineSource: LocalMachineSource
   sections: WebBotSection[]
   unassigned: WebBotLane
+  /** borca.16 Overview, for "all" and each project id (web-board-overview.ts). */
+  overview: Record<string, WebOverview>
+  /** Header source line: mirror and sync time, central store, or this computer. */
+  source: WebBoardSource
 }
 
 export type WebBoardView = {
@@ -242,7 +259,9 @@ export class WebBoardModel {
     const merged = webStoreCards(cards, snapshot.taskStore, snapshot.bots)
     return {
       enabled: true,
-      bots: snapshot.bots ? webBoardBots(merged.cards, snapshot.bots, merged.storeProjects) : null,
+      bots: snapshot.bots
+        ? webBoardBots(merged.cards, snapshot.bots, merged.storeProjects, now, snapshot.taskStore)
+        : null,
       now,
       generatedAt: snapshot.generatedAt,
       stages,
@@ -273,12 +292,17 @@ function webAvatar(id: string, look: BotAvatarLook): BotAvatarLook {
   return image ? { ...rest, image: webBotAvatarUrl(id, image) } : rest
 }
 
-function webLane(hiding: BotLane<WebBoardCard>, showing: BotLane<WebBoardCard>): WebBotLane {
+function webLane(
+  hiding: BotLane<WebBoardCard>,
+  showing: BotLane<WebBoardCard>,
+  localMachine: string | null
+): WebBotLane {
   return {
     id: hiding.id,
     name: hiding.name,
     avatar: webAvatar(hiding.id, hiding.avatar),
     state: hiding.state,
+    liveness: laneLiveness(hiding, (card) => webTaskFacts(card, localMachine)),
     since: hiding.since,
     needsYou: hiding.needsYouCount,
     total: hiding.all.length,
@@ -291,7 +315,9 @@ function webLane(hiding: BotLane<WebBoardCard>, showing: BotLane<WebBoardCard>):
 export function webBoardBots(
   cards: readonly WebBoardCard[],
   bots: TaskStagesBots,
-  storeProjects: ReadonlySet<string> = new Set()
+  storeProjects: ReadonlySet<string> = new Set(),
+  now: number = Date.now(),
+  store?: TaskStagesSnapshot['taskStore']
 ): WebBoardBots {
   const signal = (card: WebBoardCard) =>
     botCardSignal(
@@ -314,7 +340,9 @@ export function webBoardBots(
     localMachine: bots.localMachine,
     localMachineSource: bots.localMachineSource,
     sections: hiding.sections.map((section, i) => {
-      const lanes = section.lanes.map((lane, j) => webLane(lane, showing.sections[i]!.lanes[j]!))
+      const lanes = section.lanes.map((lane, j) =>
+        webLane(lane, showing.sections[i]!.lanes[j]!, bots.localMachine)
+      )
       const order = orderLanesByUrgency(section.lanes).map((lane) => lane.id)
       return {
         id: section.project.id,
@@ -324,7 +352,9 @@ export function webBoardBots(
         lanes: order.map((id) => lanes.find((lane) => lane.id === id)!)
       }
     }),
-    unassigned: webLane(hiding.unassigned, showing.unassigned)
+    unassigned: webLane(hiding.unassigned, showing.unassigned, bots.localMachine),
+    overview: webBoardOverviews(hiding, bots.localMachine, webAvatar, now),
+    source: webBoardSource(store, bots.localMachine)
   }
 }
 

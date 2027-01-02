@@ -114,6 +114,11 @@ export function BorcaStartSessionButton({
       />
     )
   }
+  // borca.16: no config message under every lane; the reason is the button's tooltip. A lane
+  // whose project has no session policy on this machine shows no button at all.
+  if (variant === 'lane' && state.kind === 'no-policy') {
+    return null
+  }
   const hint = hintOf(state, project, bot)
   return (
     <div
@@ -129,6 +134,7 @@ export function BorcaStartSessionButton({
         data-borca-start-button=""
         disabled={state.kind !== 'enabled'}
         title={hint ?? undefined}
+        {...(hint ? { 'data-borca-start-hint': hint } : {})}
         onClick={() => {
           setDone(null)
           setOpen(true)
@@ -137,11 +143,6 @@ export function BorcaStartSessionButton({
       >
         {t('taskStages.start.button', '▶ Start session')}
       </button>
-      {hint ? (
-        <p data-borca-start-hint="" className="mt-0.5 text-3xs text-muted-foreground">
-          {hint}
-        </p>
-      ) : null}
       {done ? <StartedLine done={done} /> : null}
     </div>
   )
@@ -165,7 +166,8 @@ export function BorcaLaneActions({
 }): React.JSX.Element | null {
   const board = useTaskStagesStore((s) => s.snapshot?.taskStore?.sessionStart)
   const [open, setOpen] = useState<'none' | 'new' | 'start'>(defaultOpen)
-  const canStart = startButtonState(board, project, bot) !== null
+  const startState = startButtonState(board, project, bot)
+  const canStart = startState !== null && startState.kind !== 'no-policy'
   if (!canCreate && !canStart) {
     return null
   }

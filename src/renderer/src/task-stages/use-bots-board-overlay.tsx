@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { TaskStageBotsBoard } from './TaskStageBotsBoard'
+import { TaskStageBotsView } from './TaskStageBotsView'
 import { useTaskStagesStore } from './task-stages-store'
 import { botsViewActive } from './use-board-view'
 
@@ -56,7 +56,7 @@ export function useBotsBoardOverlay(enabled: boolean): void {
       }
       surface.appendChild(container)
       const root = createRoot(container)
-      root.render(<TaskStageBotsBoard />)
+      root.render(<TaskStageBotsView />)
       mount = { container, root, surface }
     }
 

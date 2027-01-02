@@ -6,7 +6,26 @@ Phase 1 of the bot-centric board (spec: `bot-centric-board-spec.md`, sections 3.
 - Read-only towards Herdr. It adds no Herdr command and does not change bots, Linear or terminals.
 - The Stages view is unchanged and stays one click away.
 
-## Desktop
+## Overview (borca.16)
+
+Ben's ask (2 Jan 2027): see at a glance where every bot's task is, which stage, whether it is working, idle, blocked or needs him, and which PR it is on, without asking the bots. The Bots view now opens on an attention-first **Overview**; the lanes below are one click away as **Detailed**.
+
+- **Overview | Detailed** switch in the header, next to the project filter. Overview is the default; the choice is remembered per Orca profile (localStorage `borca.taskStages.board.botsMode:<profile>`). The Stages | Bots switch is unchanged.
+- **Project filter:** `All projects` first, then one button per project (both modes, and the phone). Everything below follows it.
+- **Summary strip**, four counts: **Need you** (questions, permission and trust prompts, plus blocked sessions), **Working now** (tasks with a working session, e.g. "ZHY-97 on DR4BFHS"), **Check session** (tasks whose open sessions all report no live state) and **Bots with no open session** (with their open tasks and how many are older than 24 h).
+- **Needs you right now**, across the selected projects, first on the page:
+  - every task with a question for Ben or the Needs-you stage, and every session on a question, permission or trust prompt, oldest wait first; then **Blocked** items (usage limit, login/account screen, error), in red. Each shows the bot, task id and title, the question or what the session waits on, project, machine and how long it has waited. **Reply** (or **Open**, when no session on this machine can take a reply) opens the task's usual card in place: reply box, permission answers, Jump, Mark done, Assign, ▶ Start session.
+  - sessions that report no live state are listed apart as **Check · PAR-2 sessions are unknown**, never as needs-you.
+  - when nothing waits: "Nothing is waiting for your answer."
+- **Active bots**: bots with an open Borca session (starting or running), a live Herdr tab, or a needs-you/blocked item, as big cards, most urgent first: avatar, name, project, live status pill, the current task (what needs Ben, else what runs, else the pinned task, else the newest) with its full title, a **stage bar** Plan / Build / Review / Done from the recorded stage (amber when the task needs Ben; it is not a completion percentage), **PR chips** with status (docs/borca-task-store.md, "PR status"), the machine the sessions run on, one chip per session (`s1 · build · idle`), "updated 3m ago" and "Also open: …" or "+N other open ›". Clicking the task opens its card in place.
+- **Other bots**: one compact tile per bot: its pinned open task, else its newest; a mini stage bar, age, "N open" (and "N unassigned"). Older tasks stay collapsed. **Clicking a tile opens that bot's full lane** (the Detailed lane, with + New task and ▶ Start session); "← Back to overview" returns.
+- **Search** ("Search tasks or bots…") finds every open task of the selection, collapsed ones included, by id, old Linear key, title or bot; a result opens its card.
+- **Liveness words**, the same everywhere (Overview, Detailed lane pills, phone): **Working** (green), **Idle** (open sessions, all idle), **Needs you** (amber), **Blocked** (red), **Check session** (open sessions, none reports a live state) and **No open session** (hollow dot). A bot with tasks but no open session is never "Idle". Its lane's `data-state` stays the task-based state; `data-liveness` carries the pill.
+- **Less noise:** no disabled ▶ Start session with a config message under every lane (the reason is the button's tooltip; no button where the project has no session policy here), no "No Herdr tab linked yet" on collapsed cards (only in the opened card), and no store URL in the header: a satellite says "MacBook · mirror synced 19:07" / "Read-only view of the central store" (amber and "central store unreachable since …" when stale); the central store lists "MacBook online · 1 session(s)".
+- **Fallback:** with the task store off or a project unavailable, the Overview is built from the same Herdr cards as the lanes (a Herdr tab counts as a session), and Detailed shows today's Herdr lanes.
+- **Phone:** the same Overview under Bots (Overview | Detailed, remembered as `borca.board.botsMode`): the four counts, Needs you right now, Check items, active cards (PR chips link to the PR; "5 idle, 1 working · view sessions ›"), other bots as tiles that open the bot's lane, and search. Borca computes it (`WebBoardBots.overview`, per project); the page only renders it. Still read-only.
+
+## Desktop (Detailed)
 
 The board header has a **Stages | Bots** switch, placed left of "Show N hidden". It only appears while task-stages is enabled. **Bots is the default.** The choice is remembered per Orca profile in localStorage (`borca.taskStages.board.view:<profile>`).
 
@@ -262,13 +281,14 @@ All Borca-only:
 - `src/shared/task-stages/task-stages-bot-board.ts`: grouping into projects and lanes, lane state, current-task choice, project selection, phone lane order, Linear key split.
 - `src/main/task-stages/task-stages-config.ts` (`bots`, `snapshotBots`) and `task-stages-service.ts`: put `bots` in the snapshot.
 - `src/main/task-stages/web-board/`: `web-board-model.ts` (`WebBoardView.bots`, icon URLs), `web-board-server.ts` (`/bot-avatar/` route), `web-board-client.ts`, `web-board-assets.ts`.
+- Overview (borca.16): `src/shared/task-stages/task-stages-bot-overview.ts` (summary, needs-you items, active and other bots, liveness, search), `src/renderer/src/task-stages/` `TaskStageBotsView.tsx` (Overview | Detailed), `TaskStageBotsOverview.tsx`, `BotsOverviewAttention.tsx`, `BotsOverviewCards.tsx`, `BotsOverviewParts.tsx`, `bots-overview-model.ts` (card adapter, remembered mode), `use-desktop-bot-board.ts`, fixtures `TaskStageBotsOverview:*` (`bots-overview-fixtures.ts`); phone: `web-board-overview.ts`, `web-board-client-overview.ts`.
 - `src/renderer/src/task-stages/`:
   - `TaskStageBoardViewToggle.tsx`: header switch.
   - `TaskStageBotsBoard.tsx`: the view, plus `TaskStageBotsBoard.fixture.tsx`.
   - `BotAvatar.tsx`: the lane avatar. The phone draws the same markup in `web-board-client.ts`, with the mark path passed in from the shared module.
   - `bots-board-model.ts`: card adapter and preferences.
   - `use-board-view.ts`.
-  - `use-bots-board-overlay.tsx`: a separate React root over the lane area. It stops pointer events so the upstream area selection does not start under it.
+  - `use-bots-board-overlay.tsx`: a separate React root over the lane area (it mounts `TaskStageBotsView`). It stops pointer events so the upstream area selection does not start under it.
 
 Upstream hook-in: one import and one JSX line in `src/renderer/src/components/sidebar/workspace-board/surface/WorkspaceKanbanDrawerHeader.tsx` for the switch. The overlay and preference hooks start from the Borca-only `use-task-stage-auto-write.ts`, which the board already calls.
 
@@ -278,3 +298,4 @@ Upstream hook-in: one import and one JSX line in `src/renderer/src/components/si
 - Host names of the MacBook and mac-mini are guessed from the patterns above. If the header says "unknown", set `bots.localMachine`.
 - The overlay's pointer isolation was reasoned from the upstream selection and drag code, not clicked through in the app.
 - Bot icons: checked in the desktop component fixture, in headless Chrome against a fake snapshot, and in the built bundles. Not seen on Ben's phone or in the packaged app.
+- Overview (borca.16): checked as component fixtures (real MacBook mirror data of 2 Jan 2027 19:07 and made-up needs-you data), in tests, and the phone page in headless Chrome at 390 px; not clicked through in the Electron app. PR status was tested against a stand-in gh, not the real gh on DR4BFHS.

@@ -16,6 +16,8 @@ import {
   borcaSessionsFlag
 } from '#shared/task-stages/sessions/borca-session-tabs'
 import type { SessionState, TaskFlag } from '#shared/task-stages/task-stages-types'
+import type { StoreTaskStage } from '#shared/task-stages/task-store/task-store-types'
+import { prChip, type PrChip } from '#shared/task-stages/task-store/task-store-pr-status'
 import type { WebBoardCard } from './web-board-model'
 
 /**
@@ -44,8 +46,18 @@ export type WebStoreInfo = {
   ownerBot: string
   unassigned: boolean
   needsYou: string | null
+  /** When the question was raised (epoch ms). */
+  needsYouAt: number | null
   prs: number
+  /** borca.16: one chip per linked PR ("PR #11 · merged"), from the central store's PR status. */
+  prChips: PrChip[]
   importedFrom: string | null
+  /** The stage the bot recorded (the card's `stage` is the shown one: Needs you while asked). */
+  recordedStage: StoreTaskStage
+  updatedAt: number
+  pinned: boolean
+  /** Other keys search finds (old Linear keys). */
+  aliases: string[]
   sessions?: WebBorcaSession[]
 }
 
@@ -147,8 +159,14 @@ export function webStoreCards(
         ownerBot: task.ownerBot,
         unassigned: task.unassigned,
         needsYou: task.needsYou?.question ?? null,
+        needsYouAt: task.needsYou?.raisedAt ?? null,
         prs: task.prs.length,
+        prChips: task.prs.slice(0, 10).map((url) => prChip(url, store?.prStatus?.[url])),
         importedFrom: task.importedFrom,
+        recordedStage: task.stage,
+        updatedAt: task.updatedAt,
+        pinned: task.pinned,
+        aliases: task.aliases.slice(0, 10),
         ...(sessions.length > 0 ? { sessions } : {})
       }
     }

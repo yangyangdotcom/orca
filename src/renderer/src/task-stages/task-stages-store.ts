@@ -3,6 +3,7 @@ import type { TaskStage, TaskStagesSnapshot } from '../../../shared/task-stages/
 import type { ResolvedStageIds, TaskStageCardModel } from './task-stage-card-model'
 import { NO_HIDDEN_CARDS, type BoardHiddenCards } from './board-hide-finished-model'
 import { DEFAULT_BOARD_VIEW, type BoardView } from './bots-board-model'
+import { DEFAULT_BOTS_MODE, type BotsMode } from './bots-overview-model'
 
 type TaskStagesState = {
   snapshot: TaskStagesSnapshot | null
@@ -21,6 +22,8 @@ type TaskStagesState = {
   boardView: BoardView
   /** Bots view project filter as remembered (project id, "all" or "unassigned"); null = first. */
   botsSelection: string | null
+  /** Bots view: the attention-first Overview (default) or the detailed lanes (borca.16). */
+  botsMode: BotsMode
 }
 
 export const useTaskStagesStore = create<TaskStagesState>(() => ({
@@ -33,7 +36,8 @@ export const useTaskStagesStore = create<TaskStagesState>(() => ({
   hiddenWorktreeCount: 0,
   showHiddenCards: false,
   boardView: DEFAULT_BOARD_VIEW,
-  botsSelection: null
+  botsSelection: null,
+  botsMode: DEFAULT_BOTS_MODE
 }))
 
 let followers = 0

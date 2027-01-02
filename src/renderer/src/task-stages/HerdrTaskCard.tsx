@@ -16,6 +16,7 @@ import { BorcaStartSessionButton } from './BorcaStartSession'
 import { useBorcaTaskStoreOn } from './use-borca-task-providers'
 import { useTaskStagesStore } from './task-stages-store'
 import { isBorcaTab } from '#shared/task-stages/sessions/borca-session-tabs'
+import { useStageLabel } from './use-stage-label'
 
 const STATE_PILL: Record<SessionState, string> = {
   working: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
@@ -66,6 +67,7 @@ export function HerdrTaskCard({
   linearCreate?: boolean
 }): React.JSX.Element {
   const t = useTranslate()
+  const stageLabel = useStageLabel()
   const panelId = useId()
   // Linear creation is retired while the Borca store is on (spec 5.3); a satellite's mirror is read-only.
   const storeOn = useBorcaTaskStoreOn()
@@ -212,8 +214,13 @@ export function HerdrTaskCard({
             {card.task}
           </span>
           {store ? (
-            <span className="shrink-0 rounded border border-worktree-sidebar-border px-1 text-3xs text-muted-foreground">
-              {t('taskStages.store.badge', 'Borca')}
+            // borca.16: the stage, like the compact rows (it said "Borca" on the lane's first card).
+            <span
+              data-task-store-stage={card.stage}
+              title={t('taskStages.store.badgeHint', 'Borca task')}
+              className="shrink-0 rounded border border-worktree-sidebar-border px-1 text-3xs text-muted-foreground"
+            >
+              {stageLabel(card.stage)}
             </span>
           ) : null}
           {card.machine !== undefined && !store ? (
@@ -228,27 +235,30 @@ export function HerdrTaskCard({
             <TaskStageFlagBadge flag={card.flag} override={null} floating={false} />
           </span>
         </span>
-        <span className="flex min-w-0 items-center gap-1 px-2.5 pb-1.5 pt-0.5 text-3xs text-muted-foreground">
-          <span className="min-w-0 flex-1 truncate">
-            {store && tabs.length === 0
-              ? t('taskStages.store.noTabs', 'No Herdr tab linked yet')
-              : [
-                  names.borca.length > 0
-                    ? t('taskStages.sessions.tabs', 'Borca · {{tabs}}', {
-                        tabs: names.borca.join(', ')
-                      })
-                    : null,
-                  names.herdr.length > 0 || names.borca.length === 0
-                    ? t('taskStages.herdrCard.tabs', 'Herdr · {{tabs}}', {
-                        tabs: names.herdr.join(', ')
-                      })
-                    : null
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+        {/* borca.16: a store task with no tab says so only in its expanded details. */}
+        {store && tabs.length === 0 ? (
+          <span className="block pb-1" />
+        ) : (
+          <span className="flex min-w-0 items-center gap-1 px-2.5 pb-1.5 pt-0.5 text-3xs text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate">
+              {[
+                names.borca.length > 0
+                  ? t('taskStages.sessions.tabs', 'Borca · {{tabs}}', {
+                      tabs: names.borca.join(', ')
+                    })
+                  : null,
+                names.herdr.length > 0 || names.borca.length === 0
+                  ? t('taskStages.herdrCard.tabs', 'Herdr · {{tabs}}', {
+                      tabs: names.herdr.join(', ')
+                    })
+                  : null
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+            {!expanded ? <HerdrClaudeAccountPill card={card} /> : null}
           </span>
-          {!expanded ? <HerdrClaudeAccountPill card={card} /> : null}
-        </span>
+        )}
         {store ? <BorcaTaskSummary task={store} /> : null}
         <HerdrCardLiveLine tabs={tabs} steps={card.steps} showSteps={!showStrip} />
         {!expanded && (card.repo || card.pr) ? (
@@ -277,6 +287,11 @@ export function HerdrTaskCard({
           {store && !mirror ? <BorcaTaskActions task={store} /> : null}
           {store && !store.unassigned ? (
             <BorcaStartSessionButton project={store.project} bot={store.ownerBot} task={store} />
+          ) : null}
+          {store && tabs.length === 0 ? (
+            <p data-task-store-no-tabs="" className="mb-1 text-3xs text-muted-foreground">
+              {t('taskStages.store.noTabs', 'No Herdr tab linked yet')}
+            </p>
           ) : null}
           <HerdrClaudeAccountPicker card={card} />
           {linearCreate && !store && !storeOn ? <HerdrLinearIssueCreate card={card} /> : null}

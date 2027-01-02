@@ -1,66 +1,55 @@
-import React, { useMemo, useState } from 'react'
+import React, { useState } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
 import {
   ALL_PROJECTS,
   UNASSIGNED_SELECTION,
   normalizeBotSelection,
   selectBotBoard,
-  type BotLane,
-  type BotLaneState
+  type BotLane
 } from '../../../shared/task-stages/task-stages-bot-board'
+import { laneLiveness } from '../../../shared/task-stages/task-stages-bot-overview'
 import { BotAvatar } from './BotAvatar'
-import { buildDesktopBotBoard, herdrBoardCards, hiddenBoardKeys } from './bots-board-model'
-import { storeBoardCards } from './store-board-cards'
 import { BorcaTaskHistory } from './BorcaTaskHistory'
 import { HerdrTaskCard } from './HerdrTaskCard'
 import type { TaskStageCardModel } from './task-stage-card-model'
 import { useTaskStagesStore } from './task-stages-store'
-import { setBotsSelection } from './use-board-view'
+import { setBotsMode, setBotsSelection } from './use-board-view'
 import { BotTaskRow, Since } from './BotTaskRow'
 import { BorcaLaneActions } from './BorcaStartSession'
 import { BorcaStoreSource } from './BorcaStoreSource'
+import { LivenessPill } from './BotsOverviewParts'
+import { desktopTaskFacts } from './bots-overview-model'
+import { useDesktopBotBoard } from './use-desktop-bot-board'
 
-const LANE_STATE_STYLE: Record<BotLaneState, string> = {
-  'needs-you': 'bg-amber-500/20 text-amber-700 dark:text-amber-300',
-  working: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
-  idle: 'bg-foreground/8 text-muted-foreground',
-  'no-task': 'bg-foreground/5 text-muted-foreground/80'
-}
-
-function useLaneStateLabel(): (state: BotLaneState) => string {
-  const t = useTranslate()
-  return (state) =>
-    state === 'needs-you'
-      ? t('taskStages.bots.needsYou', 'Needs you')
-      : state === 'working'
-        ? t('taskStages.bots.working', 'Working')
-        : state === 'idle'
-          ? t('taskStages.bots.idle', 'Idle')
-          : t('taskStages.bots.noTask', 'No task')
-}
-
-function BotLaneColumn({
+export function BotLaneColumn({
   lane,
   fill,
-  canCreate = false
+  canCreate = false,
+  wide = false
 }: {
   lane: BotLane<TaskStageCardModel>
   /** Single-project view: lanes fill the board height and scroll on their own. */
   fill: boolean
   /** The task store is on and this lane's project store is readable: offer "+ New task". */
   canCreate?: boolean
+  /** One lane opened from an Overview tile: wider, not narrowed when it has no task. */
+  wide?: boolean
 }): React.JSX.Element {
   const t = useTranslate()
-  const stateLabel = useLaneStateLabel()
+  const localMachine = useTaskStagesStore((s) => s.snapshot?.bots?.localMachine ?? null)
+  // borca.16: the pill says what the bot's sessions do ("No open session", never "Idle" for a
+  // bot without one), the same word as the Overview and the phone board.
+  const liveness = laneLiveness(lane, (card) => desktopTaskFacts(card, localMachine))
   const shown = lane.current.length + lane.others.length
-  const narrow = lane.state === 'no-task'
+  const narrow = lane.state === 'no-task' && !wide
   return (
     <section
       data-task-stages-bot-lane={lane.id}
       data-state={lane.state}
+      data-liveness={liveness}
       aria-label={lane.name}
       className={`flex shrink-0 flex-col rounded-lg border bg-worktree-sidebar/40 ${
-        narrow ? 'w-[168px]' : 'w-[288px]'
+        wide ? 'w-full max-w-[720px]' : narrow ? 'w-[168px]' : 'w-[288px]'
       } ${fill ? 'h-full min-h-0' : ''} ${
         lane.state === 'needs-you' ? 'border-amber-500/60' : 'border-worktree-sidebar-border'
       }`}
@@ -70,11 +59,8 @@ function BotLaneColumn({
         <span className="min-w-0 truncate text-[12px] font-semibold text-foreground">
           {lane.name}
         </span>
-        <span
-          data-task-stages-bot-state={lane.state}
-          className={`shrink-0 rounded px-1 text-3xs font-medium ${LANE_STATE_STYLE[lane.state]}`}
-        >
-          {stateLabel(lane.state)}
+        <span data-task-stages-bot-state={lane.state} className="shrink-0">
+          <LivenessPill liveness={liveness} />
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1 text-3xs text-muted-foreground">
           {lane.state !== 'no-task' ? <Since since={lane.since} /> : null}
@@ -120,7 +106,7 @@ function BotLaneColumn({
   )
 }
 
-function SelectorButton({
+export function SelectorButton({
   pressed,
   onClick,
   children,
@@ -167,34 +153,12 @@ export function TaskStageBotsBoard({
   defaultHistory?: boolean
 } = {}): React.JSX.Element | null {
   const t = useTranslate()
-  const bots = useTaskStagesStore((s) => s.snapshot?.bots ?? null)
-  const tasks = useTaskStagesStore((s) => s.snapshot?.tasks)
-  const herdrOnlyCards = useTaskStagesStore((s) => s.herdrOnlyCards)
-  const cardsByWorktreeId = useTaskStagesStore((s) => s.cardsByWorktreeId)
-  const hiddenCards = useTaskStagesStore((s) => s.hiddenCards)
-  const showHidden = useTaskStagesStore((s) => s.showHiddenCards)
+  const merged = useDesktopBotBoard()
+  const bots = merged?.bots ?? null
   const remembered = useTaskStagesStore((s) => s.botsSelection)
   const taskStore = useTaskStagesStore((s) => s.snapshot?.taskStore)
   const generatedAt = useTaskStagesStore((s) => s.snapshot?.generatedAt)
   const [history, setHistory] = useState(defaultHistory)
-
-  const merged = useMemo(() => {
-    if (!bots) {
-      return null
-    }
-    const herdr = herdrBoardCards({ herdrOnlyCards, cardsByWorktreeId, tasks: tasks ?? [] })
-    // Borca task store: projects with store tasks take their cards from it (fallback otherwise).
-    const store = storeBoardCards({
-      cards: herdr,
-      store: taskStore,
-      bots
-    })
-    const hiddenKeys = hiddenBoardKeys(herdr, hiddenCards)
-    return {
-      storeProjects: store.storeProjects,
-      board: buildDesktopBotBoard({ cards: store.cards, bots, hiddenKeys, showHidden })
-    }
-  }, [bots, tasks, herdrOnlyCards, cardsByWorktreeId, hiddenCards, showHidden, taskStore])
 
   if (!bots || !merged) {
     return null
@@ -226,25 +190,9 @@ export function TaskStageBotsBoard({
           aria-label={t('taskStages.bots.projects', 'Project')}
           className="flex items-center rounded-md border border-worktree-sidebar-border p-0.5"
         >
-          {board.sections.map((section) => (
-            <SelectorButton
-              key={section.project.id}
-              value={section.project.id}
-              pressed={selection === section.project.id}
-              badge={section.needsYouCount}
-              onClick={() => setBotsSelection(section.project.id)}
-            >
-              {section.project.name}
-            </SelectorButton>
-          ))}
-          <SelectorButton
-            value={ALL_PROJECTS}
-            pressed={selection === ALL_PROJECTS}
-            onClick={() => setBotsSelection(ALL_PROJECTS)}
-          >
-            {t('taskStages.bots.allProjects', 'All projects')}
-          </SelectorButton>
+          <ProjectButtons sections={board.sections} selection={selection} />
         </div>
+        <BotsModeToggle mode="detailed" />
         {unassignedCount > 0 || selection === UNASSIGNED_SELECTION ? (
           <SelectorButton
             value={UNASSIGNED_SELECTION}
@@ -256,7 +204,7 @@ export function TaskStageBotsBoard({
             })}
           </SelectorButton>
         ) : null}
-        <BorcaStoreSource data={taskStore} now={generatedAt ?? 0} />
+        {taskStore?.mirror ? null : <BorcaStoreSource data={taskStore} now={generatedAt ?? 0} />}
         {needsYou > 0 ? (
           <span
             data-task-stages-bots-needs-you={needsYou}
@@ -279,8 +227,14 @@ export function TaskStageBotsBoard({
             </SelectorButton>
           </div>
         ) : null}
-        <span className="ml-auto text-3xs text-muted-foreground" title={bots.localMachineSource}>
-          {local}
+        <span className="ml-auto">
+          {taskStore?.mirror ? (
+            <BorcaStoreSource data={taskStore} now={generatedAt ?? 0} layout="stacked" />
+          ) : (
+            <span className="text-3xs text-muted-foreground" title={bots.localMachineSource}>
+              {local}
+            </span>
+          )}
         </span>
       </div>
       {showHistory && storeProject ? (
@@ -345,6 +299,67 @@ export function TaskStageBotsBoard({
           ) : null}
         </div>
       )}
+    </div>
+  )
+}
+
+/** "All projects" first, then one button per project (registry order), with needs-you counts. */
+export function ProjectButtons({
+  sections,
+  selection
+}: {
+  sections: readonly { project: { id: string; name: string }; needsYouCount: number }[]
+  selection: string
+}): React.JSX.Element {
+  const t = useTranslate()
+  return (
+    <>
+      <SelectorButton
+        value={ALL_PROJECTS}
+        pressed={selection === ALL_PROJECTS}
+        onClick={() => setBotsSelection(ALL_PROJECTS)}
+      >
+        {t('taskStages.bots.allProjects', 'All projects')}
+      </SelectorButton>
+      {sections.map((section) => (
+        <SelectorButton
+          key={section.project.id}
+          value={section.project.id}
+          pressed={selection === section.project.id}
+          badge={section.needsYouCount}
+          onClick={() => setBotsSelection(section.project.id)}
+        >
+          {section.project.name}
+        </SelectorButton>
+      ))}
+    </>
+  )
+}
+
+/** Overview | Detailed switch of the Bots view (remembered per profile). */
+export function BotsModeToggle({ mode }: { mode: 'overview' | 'detailed' }): React.JSX.Element {
+  const t = useTranslate()
+  return (
+    <div
+      role="group"
+      data-task-stages-bots-mode={mode}
+      aria-label={t('taskStages.overview.mode', 'Overview or detailed lanes')}
+      className="flex items-center rounded-md border border-worktree-sidebar-border p-0.5"
+    >
+      <SelectorButton
+        value="overview"
+        pressed={mode === 'overview'}
+        onClick={() => setBotsMode('overview')}
+      >
+        {t('taskStages.overview.overview', 'Overview')}
+      </SelectorButton>
+      <SelectorButton
+        value="detailed"
+        pressed={mode === 'detailed'}
+        onClick={() => setBotsMode('detailed')}
+      >
+        {t('taskStages.overview.detailed', 'Detailed')}
+      </SelectorButton>
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { BOT_MARK_PATH, BOT_MARK_VIEWBOX } from '../../../shared/task-stages/task-stages-bot-avatar'
 import { WEB_BOARD_CLIENT_HISTORY } from './web-board-client-history'
+import { WEB_BOARD_CLIENT_OVERVIEW } from './web-board-client-overview'
 
 /**
  * The phone board's script, served as /app.js. Plain ES5-ish JavaScript so old mobile browsers
@@ -18,14 +19,19 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
   var STORE = 'borca.board.showHidden';
   var VIEW_STORE = 'borca.board.view';
   var PROJECT_STORE = 'borca.board.project';
+  var BOTS_MODE_STORE = 'borca.board.botsMode';
   var OUTPUT_LINES = 12;
   var LANE_STATE = { 'needs-you': 'Needs you', working: 'Working', idle: 'Idle', 'no-task': 'No task' };
+  // borca.16: a lane's pill says what its sessions do (the same words as the desktop).
+  var LANE_LIVENESS = { 'needs-you': 'Needs you', blocked: 'Blocked', working: 'Working', idle: 'Idle',
+    check: 'Check session', 'no-session': 'No open session' };
   var state = { view: null, offset: 0, open: {}, selected: {}, output: {}, showHidden: false,
-    mode: 'bots', project: null, laneOpen: {} };
+    mode: 'bots', project: null, laneOpen: {}, botsMode: 'overview' };
   try {
     state.showHidden = localStorage.getItem(STORE) === '1';
     state.mode = localStorage.getItem(VIEW_STORE) === 'stages' ? 'stages' : 'bots';
     state.project = localStorage.getItem(PROJECT_STORE);
+    state.botsMode = localStorage.getItem(BOTS_MODE_STORE) === 'detailed' ? 'detailed' : 'overview';
   } catch (e) {}
 
   var board = document.getElementById('board');
@@ -115,6 +121,11 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
     if (flag) { row.appendChild(el('span', 'flag' + (card.flag.kind === 'offline' ? ' offline' : ''), flag)); }
     head.appendChild(row);
     if (store && store.needsYou) { head.appendChild(el('div', 'needs', 'Needs you: ' + store.needsYou)); }
+    if (store && store.prChips && store.prChips.length > 0) {
+      var prRow = el('div', 'prs');
+      prChips(store.prChips, prRow);
+      head.appendChild(prRow);
+    }
     // Borca sessions (docs/borca-rollout.md): title, Borca badge, exact live state, machine. Read-only.
     var borcaSessions = (store && store.sessions) || [];
     for (var bs = 0; bs < borcaSessions.length; bs += 1) {
@@ -190,18 +201,22 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
     viewToggle.textContent = '';
     viewToggle.appendChild(segButton('Stages', 'data-view', 'stages', state.mode === 'stages'));
     viewToggle.appendChild(segButton('Bots', 'data-view', 'bots', state.mode === 'bots'));
+    if (state.mode === 'bots') {
+      viewToggle.appendChild(segButton('Overview', 'data-bots-mode', 'overview', state.botsMode === 'overview'));
+      viewToggle.appendChild(segButton('Detailed', 'data-bots-mode', 'detailed', state.botsMode === 'detailed'));
+    }
     projectsNav.textContent = '';
     projectsNav.hidden = state.mode !== 'bots';
     if (state.mode !== 'bots') { return; }
     var current = selection();
+    projectsNav.appendChild(segButton('All', 'data-project', 'all', current === 'all'));
     bots.sections.forEach(function (section) {
       projectsNav.appendChild(segButton(section.name, 'data-project', section.id, current === section.id, section.needsYou > 0 ? String(section.needsYou) : null));
     });
-    projectsNav.appendChild(segButton('All', 'data-project', 'all', current === 'all'));
     if (bots.unassigned.total > 0 || current === 'unassigned') {
       projectsNav.appendChild(segButton('Unassigned ' + bots.unassigned.total, 'data-project', 'unassigned', current === 'unassigned'));
     }
-    if (historyAvailable(current)) {
+    if (historyAvailable(current) && state.botsMode === 'detailed') {
       projectsNav.appendChild(segButton('Live', 'data-history', '0', !history.on));
       projectsNav.appendChild(segButton('History', 'data-history', '1', history.on));
     }
@@ -270,7 +285,10 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
     head.setAttribute('aria-expanded', open ? 'true' : 'false');
     head.appendChild(renderAvatar(lane.avatar));
     head.appendChild(el('span', 'lane-name', lane.name));
-    head.appendChild(el('span', 'lane-state', LANE_STATE[lane.state] || lane.state));
+    var laneWord = lane.liveness ? LANE_LIVENESS[lane.liveness] : LANE_STATE[lane.state];
+    var laneState = el('span', 'lane-state' + (lane.liveness ? ' live-' + lane.liveness : ''), laneWord || lane.state);
+    if (lane.liveness) { laneState.setAttribute('data-liveness', lane.liveness); }
+    head.appendChild(laneState);
     var meta = el('span', 'lane-meta');
     var cards = state.showHidden ? lane.all : lane.visible;
     var count = cards.current.length + cards.others.length;
@@ -324,16 +342,29 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
   }
 
   /*HISTORY*/
+  /*OVERVIEW*/
   function render() {
     var view = state.view;
     var scrollY = window.scrollY;
     // Typing in the History search: keep the input (and its focus); only the controls update.
     if (view && view.enabled && historyShown() && document.activeElement === history.input) { renderControls(); return; }
+    // Typing in the Overview search: keep the input and its focus; only the results update.
+    if (view && view.enabled && state.mode === 'bots' && state.botsMode === 'overview' && overview.input && document.activeElement === overview.input) {
+      renderControls();
+      renderSource();
+      var typing = overviewOf(view);
+      if (typing && overview.q.trim()) { renderSearchResults(typing); return; }
+    }
     board.textContent = '';
     renderControls();
+    renderSource();
     if (!view) { board.appendChild(el('p', 'empty', 'Loading…')); return; }
     if (!view.enabled) { board.appendChild(el('p', 'empty', 'Task stages are turned off on the desktop.')); return; }
     if (view.bots && historyShown()) { toggle.hidden = true; renderHistory(); return; }
+    if (state.mode === 'bots' && view.bots && state.botsMode === 'overview' && selection() !== 'unassigned') {
+      toggle.hidden = true;
+      if (renderOverview(view)) { window.scrollTo(0, scrollY); return; }
+    }
     toggle.hidden = false;
     if (state.mode === 'bots' && view.bots) {
       var hiddenBots = renderBots(view);
@@ -403,10 +434,11 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
 
   board.addEventListener('click', function (event) {
     var target = event.target;
-    while (target && target !== board && !target.hasAttribute('data-card') && !target.hasAttribute('data-tab') && !target.hasAttribute('data-refresh') && !target.hasAttribute('data-lane')) {
+    while (target && target !== board && !target.hasAttribute('data-card') && !target.hasAttribute('data-tab') && !target.hasAttribute('data-refresh') && !target.hasAttribute('data-lane') && !target.hasAttribute('data-ov-card') && !target.hasAttribute('data-ov-lane') && !target.hasAttribute('data-ov-back') && !target.hasAttribute('data-ov-sessions') && !(target.tagName === 'A')) {
       target = target.parentNode;
     }
-    if (!target || target === board) { return; }
+    if (!target || target === board || target.tagName === 'A') { return; }
+    if (overviewClick(target)) { return; }
     if (target.hasAttribute('data-lane')) {
       state.laneOpen[target.getAttribute('data-lane')] = target.getAttribute('aria-expanded') !== 'true';
       render();
@@ -431,11 +463,15 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
 
   controls.addEventListener('click', function (event) {
     var target = event.target;
-    while (target && target !== controls && !target.hasAttribute('data-view') && !target.hasAttribute('data-project') && !target.hasAttribute('data-history')) {
+    while (target && target !== controls && !target.hasAttribute('data-view') && !target.hasAttribute('data-project') && !target.hasAttribute('data-history') && !target.hasAttribute('data-bots-mode')) {
       target = target.parentNode;
     }
     if (!target || target === controls) { return; }
-    if (target.hasAttribute('data-history')) {
+    overview.focus = null;
+    if (target.hasAttribute('data-bots-mode')) {
+      state.botsMode = target.getAttribute('data-bots-mode') === 'detailed' ? 'detailed' : 'overview';
+      try { localStorage.setItem(BOTS_MODE_STORE, state.botsMode); } catch (e) {}
+    } else if (target.hasAttribute('data-history')) {
       history.on = target.getAttribute('data-history') === '1';
     } else if (target.hasAttribute('data-view')) {
       state.mode = target.getAttribute('data-view') === 'stages' ? 'stages' : 'bots';
@@ -489,4 +525,4 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
   connect();
 })`
 
-export const WEB_BOARD_CLIENT_JS = `${CLIENT_IIFE.replace('/*HISTORY*/', () => WEB_BOARD_CLIENT_HISTORY)}(${BOT_MARK_JSON});\n`
+export const WEB_BOARD_CLIENT_JS = `${CLIENT_IIFE.replace('/*HISTORY*/', () => WEB_BOARD_CLIENT_HISTORY).replace('/*OVERVIEW*/', () => WEB_BOARD_CLIENT_OVERVIEW)}(${BOT_MARK_JSON});\n`

@@ -34,7 +34,8 @@ describe('Bots view: a satellite session on the trust prompt', () => {
     const { container } = render(<TaskStageBotsBoard />)
     const pill = container.querySelector('[data-task-stages-store-machine="macbook"]')!
     expect(pill.getAttribute('data-task-stages-store-machine-state')).toBe('online')
-    expect(pill.textContent).toBe('macbook ● 1 session(s)')
+    // borca.16: friendly machine names in the header.
+    expect(pill.textContent).toBe('MacBook online · 1 session(s)')
   })
 
   it('marks @Ditlo Needs you and puts the trust card first, badged "Trust folder?"', () => {

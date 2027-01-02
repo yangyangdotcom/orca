@@ -37,7 +37,8 @@ describe('Bots view: a store-only project and bot (Paratant)', () => {
     const buttons = [...group.querySelectorAll('[data-task-stages-bots-project]')].map((b) =>
       b.getAttribute('data-task-stages-bots-project')
     )
-    expect(buttons).toEqual(['zhy', 'duricor', 'ditlo', 'whippets', 'paratant', 'all'])
+    // borca.16: "All projects" comes first, as on the Overview.
+    expect(buttons).toEqual(['all', 'zhy', 'duricor', 'ditlo', 'whippets', 'paratant'])
     const paratant = container.querySelector('[data-task-stages-bots-project="paratant"]')!
     expect(paratant.textContent).toBe('Paratant')
     expect(paratant.getAttribute('aria-pressed')).toBe('true')
