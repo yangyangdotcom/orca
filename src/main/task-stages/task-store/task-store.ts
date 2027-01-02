@@ -403,9 +403,11 @@ export class TaskStore {
     this.changed()
   }
 
+  /** `options.actor`: recorded instead of the identity's actor (Ben as `admin@<machine>`). */
   async create(
     identity: StoreIdentity,
-    input: CreateTaskInput
+    input: CreateTaskInput,
+    options: { actor?: string } = {}
   ): Promise<{ task: StoreTask; created: boolean }> {
     // A bot always writes to its own project; a different --project is refused by createStoreTask
     // with a clear 403 (it is the bot's own mistake, so nothing leaks by saying so).
@@ -414,7 +416,7 @@ export class TaskStore {
         ? identity.project
         : this.projectFor(identity, null, input.project ?? undefined)
     const m = await this.write(project, (state, now) =>
-      createStoreTask(state, identity, input, now)
+      createStoreTask(state, identity, input, now, options.actor)
     )
     return { task: m.task, created: m.created !== false }
   }

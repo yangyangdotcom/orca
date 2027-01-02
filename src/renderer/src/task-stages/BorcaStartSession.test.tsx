@@ -262,18 +262,29 @@ describe('the form', () => {
     expect(started[1]!.task).toEqual(started[0]!.task)
   })
 
-  it("on a satellite offers the bot's open tasks only", async () => {
+  it("on a satellite offers the bot's open tasks and a new task, made by DR4BFHS's store", async () => {
     seed(miniStartSnapshot())
     const snapshot = miniStartSnapshot()
     const open = snapshot.taskStore!.projects[0]!.open
     const bot = open[0]!.ownerBot
-    const { container } = await openLane(bot)
-    const values = [
-      ...container.querySelector<HTMLSelectElement>('[data-borca-start-task]')!.options
-    ].map((o) => o.value)
-    expect(values).not.toContain('__new__')
-    expect(values).toEqual(open.filter((t) => t.ownerBot === bot).map((t) => t.id))
-    expect(container.textContent).toContain('This board is a mirror')
+    const { container, getByText } = await openLane(bot)
+    const select = container.querySelector<HTMLSelectElement>('[data-borca-start-task]')!
+    const values = [...select.options].map((o) => o.value)
+    expect(values).toEqual(['__new__', ...open.filter((t) => t.ownerBot === bot).map((t) => t.id)])
+    expect(container.querySelector('[data-borca-start-central-note]')).toBeNull()
+    fireEvent.change(select, { target: { value: '__new__' } })
+    expect(container.querySelector('[data-borca-start-central-note]')!.textContent).toBe(
+      "DR4BFHS's task store makes the new task, so it must be reachable."
+    )
+    fireEvent.change(container.querySelector('[data-borca-start-new-title]')!, {
+      target: { value: 'Check it from the mini' }
+    })
+    fireEvent.click(getByText('Start'))
+    await waitFor(() => expect(started).toHaveLength(1))
+    expect(started[0]!.task).toEqual({
+      newTitle: 'Check it from the mini',
+      key: expect.stringMatching(/^ben-desktop-/)
+    })
   })
 
   it('on a card the task is fixed to that card', async () => {

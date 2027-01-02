@@ -205,11 +205,16 @@ function allocateId(state: ProjectState): { id: string; nextNumber: number } {
   return { id: formatTaskId(state.registry.project.prefix, n), nextNumber: n + 1 }
 }
 
+/**
+ * `actor` replaces the identity's actor in the task and its event: Ben at a desktop board is
+ * recorded as `admin@<machine>` (docs/borca-terminals-pilot.md, "Desktop buttons").
+ */
 export function createStoreTask(
   state: ProjectState,
   identity: StoreIdentity,
   input: CreateTaskInput,
-  now: number
+  now: number,
+  actor?: string
 ): Mutation {
   const projectId = state.registry.project.id
   if (identity.kind === 'bot' && identity.project !== projectId) {
@@ -232,7 +237,7 @@ export function createStoreTask(
   const ownerBot = ownerFor(state, identity, input.ownerBot)
   const { id, nextNumber } = allocateId(state)
   const at = isoTime(now)
-  const actor = actorOf(identity)
+  const createdBy = actor ?? actorOf(identity)
   const task: StoreTask = {
     id,
     project: projectId,
@@ -252,7 +257,7 @@ export function createStoreTask(
     updatedAt: at,
     closedAt: null,
     closingSummary: null,
-    createdBy: actor,
+    createdBy,
     revision: 1,
     import: null
   }
@@ -268,7 +273,7 @@ export function createStoreTask(
       detail: { title: task.title, ownerBot },
       idempotencyKey: input.key
     })
-  ]
+  ].map((e) => (actor ? { ...e, actor } : e))
   return { file: foldEvents(base, events), events, task, created: true }
 }
 

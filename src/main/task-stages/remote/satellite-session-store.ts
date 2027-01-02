@@ -101,6 +101,35 @@ export class SatelliteSessionStore implements SessionStorePort {
     return task
   }
 
+  /**
+   * Ben's new task (▶ Start session with a new title): the central store makes it, with its id,
+   * recorded as admin@<this machine>. When the central store is away nothing is made here and
+   * nothing is queued: the form keeps the key, so pressing Start again (with the store back)
+   * returns the task a request that may have arrived did make, never a second one.
+   */
+  async createTaskForBen(input: {
+    project: string
+    ownerBot: string
+    title: string
+    key: string
+  }): Promise<{ task: StoreTask; created: boolean }> {
+    let body: Record<string, unknown>
+    try {
+      body = await this.link.client.machine('POST', '/v1/machine/create', { body: input })
+    } catch (error) {
+      if (error instanceof CentralUnreachable) {
+        throw centralUnreachable(
+          `${error.message}. No task was created here${error.maybeSent ? ' (the central store may have made it; pressing Start again with the store back returns that task, never a second one)' : ''}. ${HOW_TO_CONTINUE}`,
+          { recorded: error.maybeSent ? 'maybe' : false }
+        )
+      }
+      throw error
+    }
+    const task = record(body, 'task') as unknown as StoreTask
+    this.link.remember(task.project, task)
+    return { task, created: body.created === true }
+  }
+
   async reserveSession(
     identity: StoreIdentity,
     taskId: string,

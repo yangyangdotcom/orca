@@ -105,9 +105,7 @@ export function BorcaStartSessionForm({
   )
   const openTasks = useOpenTasks(project, bot)
   const options = useStartOptions(project, t)
-  const [choice, setChoice] = useState<string>(
-    task ? task.id : (openTasks[0]?.id ?? (satellite ? '' : NEW_TASK))
-  )
+  const [choice, setChoice] = useState<string>(task ? task.id : (openTasks[0]?.id ?? NEW_TASK))
   const [newTitle, setNewTitle] = useState('')
   const [picked, setPicked] = useState<string | null>(null)
   const [pickedModel, setPickedModel] = useState<string | null>(null)

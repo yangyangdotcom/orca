@@ -10,6 +10,7 @@ import {
   type StoreIdentity,
   type StoreSession
 } from '#shared/task-stages/task-store/task-store-types'
+import { parseCreateTaskInput } from '#shared/task-stages/task-store/task-store-input'
 import { isPlainRecord } from '#shared/validation/plain-record'
 import type { TaskStore } from '../task-store/task-store'
 import {
@@ -25,6 +26,8 @@ import { parseReportedLive, type RemoteLiveBoard } from './remote-live'
  * only writer and the only place task and session ids are made. A machine token:
  * - reads a mirror of the projects its machine serves (registry, tasks, live states);
  * - reserves a session record for a bot it verified (X-Borca-As), always on its own machine;
+ * - creates a task for Ben at its own desktop board (▶ Start session with a new title): in a
+ *   project it serves, owned by a bot of that project, recorded as `admin@<its machine>`;
  * - updates only the session records of its own machine (terminal, status, Claude session id,
  *   folder trust), never a task, and never reopens a closed session;
  * - reports the live states of its own sessions.
@@ -43,6 +46,7 @@ export type CentralMachineApiDeps = {
 type Reply = { status: number; body: unknown }
 type ReadBody = () => Promise<unknown>
 
+const ADMIN: StoreIdentity = { kind: 'admin' }
 const SESSION_STATUSES: ReadonlySet<string> = new Set(['starting', 'running', 'closed', 'failed'])
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$/
 const ROLE = /^[a-z][a-z0-9-]{0,31}$/
@@ -210,6 +214,9 @@ export class CentralMachineApi {
     if (path === '/v1/machine/reserve') {
       return this.reserve(req, scope, await readBody())
     }
+    if (path === '/v1/machine/create') {
+      return this.createForBen(scope, await readBody())
+    }
     if (path === '/v1/machine/patch') {
       return this.patch(scope, await readBody())
     }
@@ -258,6 +265,38 @@ export class CentralMachineApi {
       ...(typeof by === 'string' ? { by } : {})
     })
     return { status: reserved.reused ? 200 : 201, body: { ok: true, ...reserved } }
+  }
+
+  /**
+   * Ben's new task from the satellite's desktop board. The satellite vouches for Ben on its own
+   * machine only (Ben's admin token never travels through it), so the task is recorded as
+   * `admin@<machine>`, in a project the machine serves, owned by a bot of that project, with the
+   * fields the desktop form sets and nothing else. The key makes a retry return the same task.
+   */
+  private async createForBen(scope: MachineScope, body: unknown): Promise<Reply> {
+    const raw = fields(body, ['project', 'ownerBot', 'title', 'key'])
+    const input = parseCreateTaskInput(raw)
+    if (!input.project || !input.ownerBot) {
+      throw new TaskStoreError('invalid', 'project and ownerBot are required')
+    }
+    this.inScope(scope, input.project)
+    const registry = this.deps.store.registryOf(input.project)
+    if (!registry || !botIdentity(registry, input.ownerBot)) {
+      throw new TaskStoreError(
+        'forbidden',
+        `@${input.ownerBot} is not a bot of project ${input.project}`
+      )
+    }
+    const { task, created } = await this.deps.store.create(ADMIN, input, {
+      actor: `admin@${scope.machine}`
+    })
+    if (!created && (task.project !== input.project || task.ownerBot !== input.ownerBot)) {
+      throw new TaskStoreError(
+        'key-conflict',
+        `key ${input.key.slice(0, 60)} was already used for another task`
+      )
+    }
+    return { status: created ? 201 : 200, body: { ok: true, task, created } }
   }
 
   private async patch(scope: MachineScope, body: unknown): Promise<Reply> {

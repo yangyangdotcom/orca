@@ -101,12 +101,7 @@ export function TaskField(props: {
             onChange={(event) => props.onChoice(event.target.value)}
             className={FIELD}
           >
-            {satellite ? null : (
-              <option value={NEW_TASK}>{t('taskStages.start.newTask', 'New task…')}</option>
-            )}
-            {satellite && openTasks.length === 0 ? (
-              <option value="">{t('taskStages.start.noTask', 'No open task')}</option>
-            ) : null}
+            <option value={NEW_TASK}>{t('taskStages.start.newTask', 'New task…')}</option>
             {openTasks.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.id} · {o.title}
@@ -115,11 +110,11 @@ export function TaskField(props: {
           </select>
         )}
       </label>
-      {!task && satellite ? (
-        <p className="text-muted-foreground">
+      {!task && satellite && choice === NEW_TASK ? (
+        <p data-borca-start-central-note="" className="text-muted-foreground">
           {t(
-            'taskStages.start.mirrorTasks',
-            "This board is a mirror: create new tasks on DR4BFHS's board or with borca-task start."
+            'taskStages.start.centralTask',
+            "DR4BFHS's task store makes the new task, so it must be reachable."
           )}
         </p>
       ) : null}

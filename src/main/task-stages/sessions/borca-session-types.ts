@@ -44,6 +44,17 @@ export type SessionStorePort = {
   allOpenSessions: () => (FoundSession & { project: string })[]
   registryOf: (project: string) => StoreRegistry | null
   registries: () => StoreRegistry[]
+  /**
+   * Satellite only: Ben's new task from this machine's desktop board (▶ Start session with a new
+   * title), made by the central store through the machine token and recorded as
+   * `admin@<this machine>`. The key makes a retry return the same task.
+   */
+  createTaskForBen?: (input: {
+    project: string
+    ownerBot: string
+    title: string
+    key: string
+  }) => Promise<{ task: StoreTask; created: boolean }>
 }
 
 export type SessionRuntimeConfig = {

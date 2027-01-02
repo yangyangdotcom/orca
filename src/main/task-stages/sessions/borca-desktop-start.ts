@@ -19,7 +19,8 @@ import { botIdentity } from '#shared/task-stages/task-store/task-store-registry'
 import type { StoreBoardData } from '#shared/task-stages/task-store/task-store-board'
 import {
   isTaskStoreError,
-  type StoreIdentity
+  type StoreIdentity,
+  type StoreTask
 } from '#shared/task-stages/task-store/task-store-types'
 import type { TaskStagesConfig } from '../task-stages-config'
 import type { TaskStore } from '../task-store/task-store'
@@ -37,8 +38,11 @@ import { DEFAULT_ACCOUNT_PROBE } from './borca-session-account'
  * path and policy as `borca-task session start` (machine, folder inside the roots, the project's
  * Claude account, model, --trust-folder rules), so it is recorded as `<task>-s<n>` and shows on
  * both boards with Jump / Reply / Close. On the central store it acts as admin; on a satellite it
- * acts for the lane's bot (the central store reserves for bots only) and records Ben as
- * `admin@<machine>`. Nothing here creates a folder, repo or worktree.
+ * acts for the lane's bot (the central store reserves for bots only), and a new task is made by
+ * the central store through the machine token. Either way Ben is recorded as `admin@<machine>`
+ * (the task, the session and their events), so the record says he started it from that
+ * machine's desktop board; plain `admin` stays his admin token. Nothing here creates a folder,
+ * repo or worktree.
  */
 
 const ADMIN: StoreIdentity = { kind: 'admin' }
@@ -151,6 +155,10 @@ export async function listStartFolders(args: {
 const localMachine = (config: SessionRuntimeConfig): string | null =>
   config.sessions.machine ?? config.localMachine
 
+/** How a desktop-board action of Ben's is recorded: `admin@<this machine>`. */
+export const benActor = (config: SessionRuntimeConfig): string =>
+  `admin@${localMachine(config) ?? 'this-machine'}`
+
 /** The form's lists when it opens: folders, models and the account of the project here. */
 export async function desktopStartOptions(
   deps: DesktopStartDeps,
@@ -220,39 +228,44 @@ export async function startFromDesktop(
   }
   const config = deps.config()
   const local = deps.store()
+  // Ben at this machine's desktop board, on both kinds of board: plain `admin` stays Ben's
+  // admin token (CLI, task API), so the record says where he started it.
+  const actor = benActor(config)
   let identity: StoreIdentity = ADMIN
-  let actor: string | undefined
   if (!local) {
-    // Satellite: the central store reserves for bots only; Ben is recorded as admin@<machine>.
+    // Satellite: the central store reserves for bots only and checks the actor's machine.
     const registry = sessionStore.registryOf(args.project)
     const bot = registry ? botIdentity(registry, args.bot) : null
     if (!bot) {
       return failed('invalid', `@${args.bot} is not a bot of project ${args.project}`)
     }
     identity = bot
-    actor = `admin@${localMachine(config) ?? 'this-machine'}`
   }
   let taskId: string
   let createdTask: string | undefined
   try {
     if ('newTitle' in args.task) {
-      if (!local) {
-        return failed(
-          'invalid',
-          "new tasks are created on DR4BFHS's board (this board is a mirror); pick an existing task"
-        )
-      }
-      const { task, created } = await local.create(ADMIN, {
+      const input = {
         key: args.task.key,
         title: args.task.newTitle,
-        description: '',
         ownerBot: args.bot,
-        stage: 'plan',
-        pinned: false,
         project: args.project
-      })
-      taskId = task.id
-      createdTask = created ? task.id : undefined
+      }
+      let made: { task: StoreTask; created: boolean }
+      if (local) {
+        made = await local.create(
+          ADMIN,
+          { ...input, description: '', stage: 'plan', pinned: false },
+          { actor }
+        )
+      } else if (sessionStore.createTaskForBen) {
+        // The central store makes it (the only writer and id maker), through the machine token.
+        made = await sessionStore.createTaskForBen(input)
+      } else {
+        return failed('invalid', 'this board cannot create tasks; pick an existing task')
+      }
+      taskId = made.task.id
+      createdTask = made.created ? made.task.id : undefined
     } else {
       taskId = args.task.id
       if (local) {
@@ -279,7 +292,7 @@ export async function startFromDesktop(
       machine: null,
       backend: null,
       trustFolder: args.trustFolder,
-      ...(actor ? { actor } : {})
+      actor
     })
     const session = started.session
     if (started.reused && (session.status === 'failed' || session.status === 'closed')) {

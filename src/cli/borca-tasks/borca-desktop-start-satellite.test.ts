@@ -26,7 +26,8 @@ import type { SessionRuntimeConfig } from '../../main/task-stages/sessions/borca
  * buttons"), through real code in one process: the central store (task API, machine routes) and
  * a mac-mini satellite (central link, session runtime), with the desktop handlers registered on
  * the satellite as task-stages-ipc.ts does. Ben starts for @zhy Vision: the central store reserves
- * the record exactly as for the CLI and records Ben as admin@mac-mini. Only terminals are fakes.
+ * the record exactly as for the CLI and records Ben as admin@mac-mini; a new task's title is made
+ * into a task by the central store through the machine token. Only terminals are fakes.
  */
 
 let tmp: string
@@ -57,6 +58,24 @@ const call = async (channel: string, ...args: unknown[]): Promise<Record<string,
   asPlainRecord(await handlers.get(`taskStages:${channel}`)!({}, ...args)) ?? {}
 
 const KEY = 'ben-desktop-5b0c2d4e-0000-4000-8000-000000000001'
+const TASK_KEY = 'ben-desktop-5b0c2d4e-0000-4000-8000-0000000000aa'
+
+/** Starts (or restarts, after central.stop()) the central store's API on centralPort. */
+const syncCentral = () =>
+  central.sync({
+    config: {
+      ...normalizeTaskStoreConfig({
+        enabled: true,
+        satellites: { 'mac-mini': { projects: ['zhy'] } }
+      }),
+      api: { enabled: true, port: centralPort, tailscale: false }
+    },
+    bots: fixtureBots(),
+    importOptions: () => ({}),
+    machine: 'desktop'
+  })
+
+const allTasks = () => central.store!.list({ kind: 'admin' }, { project: 'zhy', state: 'all' })
 
 beforeEach(async () => {
   tmp = await mkdtemp(join(tmpdir(), 'borca-desktop-start-sat-'))
@@ -95,18 +114,7 @@ beforeEach(async () => {
     sessions: () => centralRuntime,
     sessionLive: (id) => centralRuntime.live(id)
   })
-  await central.sync({
-    config: {
-      ...normalizeTaskStoreConfig({
-        enabled: true,
-        satellites: { 'mac-mini': { projects: ['zhy'] } }
-      }),
-      api: { enabled: true, port: centralPort, tailscale: false }
-    },
-    bots: fixtureBots(),
-    importOptions: () => ({}),
-    machine: 'desktop'
-  })
+  await syncCentral()
   const centralRoot = join(tmp, 'central-profile', TASK_STORE_DIR)
   const satDir = join(tmp, 'mini-borca')
   await mkdir(satDir, { recursive: true })
@@ -303,17 +311,137 @@ describe('▶ Start session on a satellite (mac-mini)', () => {
     runtime.dispose()
   })
 
-  it('offers no new task on a mirror and refuses one', async () => {
+  it("creates a new task through the central store, owned by the lane's bot, recorded as Ben", async () => {
     const res = await call(
       'borcaStartSession',
+      startArgs({ task: { newTitle: 'From the mini', key: TASK_KEY } })
+    )
+    expect(res, JSON.stringify(res)).toMatchObject({
+      ok: true,
+      task: 'ZHY-2',
+      session: 'ZHY-2-s1',
+      reused: false
+    })
+    // The central store made the id and holds the task; Ben at the mac-mini made it.
+    expect(central.store!.get({ kind: 'admin' }, 'ZHY-2')).toMatchObject({
+      project: 'zhy',
+      ownerBot: 'vision',
+      title: 'From the mini',
+      stage: 'plan',
+      createdBy: 'admin@mac-mini'
+    })
+    expect(central.store!.findSessionInProject('zhy', 'ZHY-2-s1')!.session).toMatchObject({
+      machine: 'mac-mini',
+      bot: 'vision',
+      by: 'admin@mac-mini'
+    })
+    const events = await central.store!.events({ kind: 'admin' }, 'ZHY-2')
+    expect(events.map((e) => [e.type, e.actor])).toEqual([
+      ['created', 'admin@mac-mini'],
+      ['session-started', 'admin@mac-mini'],
+      ['session-updated', 'borca@mac-mini']
+    ])
+    expect(events[0]!.idempotencyKey).toBe(TASK_KEY)
+    // The satellite's mirror has it at once, and the terminal runs here.
+    expect(satellite.centralLink!.state('zhy')!.file.tasks.map((t) => t.id)).toContain('ZHY-2')
+    expect(satTerminals.creates).toHaveLength(1)
+    expect(centralTerminals.creates).toHaveLength(0)
+    // The same keys again: no second task, no second terminal.
+    expect(
+      await call(
+        'borcaStartSession',
+        startArgs({ task: { newTitle: 'From the mini', key: TASK_KEY } })
+      )
+    ).toMatchObject({ ok: true, task: 'ZHY-2', session: 'ZHY-2-s1', reused: true })
+    expect(allTasks()).toHaveLength(2)
+    expect(satTerminals.creates).toHaveLength(1)
+  })
+
+  it('a start that fails after the task was made: a retry with the same task key makes no second task', async () => {
+    const first = await call(
+      'borcaStartSession',
+      startArgs({ task: { newTitle: 'From the mini', key: TASK_KEY }, cwd: join(tmp, 'elsewhere') })
+    )
+    expect(first).toMatchObject({ ok: false, kind: 'cwd-not-allowed', createdTask: 'ZHY-2' })
+    const retry = await call(
+      'borcaStartSession',
       startArgs({
-        task: { newTitle: 'From the mini', key: 'ben-desktop-5b0c2d4e-0000-4000-8000-0000000000aa' }
+        task: { newTitle: 'From the mini', key: TASK_KEY },
+        key: 'ben-desktop-5b0c2d4e-0000-4000-8000-000000000002'
       })
     )
-    expect(res).toMatchObject({ ok: false, kind: 'invalid' })
-    expect(String(res.error)).toMatch(/new tasks are created on DR4BFHS/)
-    expect(central.store!.list({ kind: 'admin' }, { project: 'zhy', state: 'all' })).toHaveLength(1)
+    expect(retry).toMatchObject({ ok: true, task: 'ZHY-2', session: 'ZHY-2-s1' })
+    expect(allTasks().map((t) => t.id)).toEqual(['ZHY-1', 'ZHY-2'])
+  })
+
+  it('creates nothing when DR4BFHS is away (exit 11), and one task once it is back', async () => {
+    await central.stop()
+    const res = await call(
+      'borcaStartSession',
+      startArgs({ task: { newTitle: 'From the mini', key: TASK_KEY } })
+    )
+    expect(res).toMatchObject({ ok: false, kind: 'central-unreachable', keepKey: true })
+    expect(res.createdTask).toBeUndefined()
+    expect(String(res.error)).toMatch(/No task was created here/)
     expect(satTerminals.creates).toHaveLength(0)
+    // Nothing was queued to be made later either: the store is back with only its own task.
+    await syncCentral()
+    expect(await satellite.centralLink!.refresh()).toBe(true)
+    expect(allTasks().map((t) => t.id)).toEqual(['ZHY-1'])
+    // Start again with the form's keys: one task, one session.
+    expect(
+      await call(
+        'borcaStartSession',
+        startArgs({ task: { newTitle: 'From the mini', key: TASK_KEY } })
+      )
+    ).toMatchObject({ ok: true, task: 'ZHY-2', session: 'ZHY-2-s1' })
+    expect(allTasks().map((t) => t.id)).toEqual(['ZHY-1', 'ZHY-2'])
+  })
+
+  it('refuses a new task for a bot that is not in the project', async () => {
+    const res = await call(
+      'borcaStartSession',
+      startArgs({ bot: 'ditlo', task: { newTitle: 'Not ours', key: TASK_KEY } })
+    )
+    expect(res).toMatchObject({ ok: false, kind: 'invalid' })
+    expect(allTasks()).toHaveLength(1)
+  })
+
+  it('keeps the machine route to projects the machine serves, bots of that project, Ben as admin@<machine>', async () => {
+    const token = (await readFile(machineToken, 'utf8')).trim()
+    const create = (body: Record<string, unknown>, auth = `Bearer ${token}`) =>
+      fetch(`http://127.0.0.1:${centralPort}/v1/machine/create`, {
+        method: 'POST',
+        headers: { Authorization: auth, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      })
+    const ok = { project: 'zhy', ownerBot: 'vision', title: 'Probe', key: 'ben-desktop-probe' }
+    // A project the mac-mini does not serve (ditlo runs on the MacBook).
+    expect((await create({ ...ok, project: 'ditlo', ownerBot: 'ditlo' })).status).toBe(404)
+    // A bot of another project.
+    expect((await create({ ...ok, ownerBot: 'ditlo' })).status).toBe(403)
+    // Only the desktop form's fields: no actor, stage or description of the satellite's choosing.
+    for (const extra of [
+      { by: 'admin' },
+      { stage: 'done' },
+      { description: 'x' },
+      { pinned: true }
+    ]) {
+      expect((await create({ ...ok, ...extra })).status, JSON.stringify(extra)).toBe(400)
+    }
+    expect((await create({ ...ok, project: undefined })).status).toBe(400)
+    // Not a machine token (a bot's or Ben's token is never accepted here).
+    expect((await create(ok, 'Bearer not-a-machine-token')).status).toBe(401)
+    expect(allTasks()).toHaveLength(1)
+    // A key already used for another bot's task is a conflict, not that task.
+    const made = await create(ok)
+    expect(made.status).toBe(201)
+    expect((await create(ok)).status).toBe(200)
+    expect((await create({ ...ok, ownerBot: 'zhy' })).status).toBe(409)
+    expect(allTasks().map((t) => [t.id, t.ownerBot, t.createdBy])).toEqual([
+      ['ZHY-1', 'vision', 'admin'],
+      ['ZHY-2', 'vision', 'admin@mac-mini']
+    ])
   })
 
   it('answers central-unreachable (exit 11) and starts nothing when DR4BFHS is away', async () => {

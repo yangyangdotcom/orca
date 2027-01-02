@@ -123,7 +123,7 @@ const args = (over: Record<string, unknown> = {}) => ({
 })
 
 describe('▶ Start session on DR4BFHS (the central store), as Ben', () => {
-  it('from a lane: creates the task for that bot, starts <task>-s1 as admin, reveals the tab', async () => {
+  it('from a lane: creates the task for that bot, starts <task>-s1, records Ben as admin@desktop, reveals the tab', async () => {
     const focus = vi.spyOn(port, 'focus')
     const res = await call('borcaStartSession', args())
     expect(res).toEqual({
@@ -136,12 +136,12 @@ describe('▶ Start session on DR4BFHS (the central store), as Ben', () => {
     })
     expect(store.get(ADMIN, 'ZHY-1')).toMatchObject({
       ownerBot: 'lele',
-      createdBy: 'admin',
+      createdBy: 'admin@desktop',
       title: 'Look at the lele client myself'
     })
     const session = store.findSessionInProject('zhy', 'ZHY-1-s1')!.session
     expect(session).toMatchObject({
-      by: 'admin',
+      by: 'admin@desktop',
       bot: 'lele',
       role: 'ben',
       key: KEY,
@@ -160,8 +160,9 @@ describe('▶ Start session on DR4BFHS (the central store), as Ben', () => {
     expect(focus).toHaveBeenCalledWith('term_1')
     const events = await store.events(ADMIN, 'ZHY-1')
     expect(events.map((e) => [e.type, e.actor])).toEqual([
-      ['created', 'admin'],
-      ['session-started', 'admin'],
+      // Ben at DR4BFHS's desktop board; plain `admin` would be his admin token (CLI, task API).
+      ['created', 'admin@desktop'],
+      ['session-started', 'admin@desktop'],
       ['session-updated', 'borca']
     ])
   })
@@ -194,7 +195,7 @@ describe('▶ Start session on DR4BFHS (the central store), as Ben', () => {
     expect(store.findSessionInProject('zhy', 'ZHY-1-s1')!.session.folderTrust).toMatchObject({
       folder: join(dl, 'lele-client'),
       account: 'zhy',
-      by: 'admin'
+      by: 'admin@desktop'
     })
     const rootTrust = await call(
       'borcaStartSession',
