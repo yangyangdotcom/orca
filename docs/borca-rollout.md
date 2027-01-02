@@ -353,7 +353,7 @@ Send each bot its block at cutover, after its machine's config is in place. `<CL
 
 ### @Duricor (MacBook, project Duricor)
 
-> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as duricor --token-file ~/.borca/duricor.token`. Your sessions run on the MacBook in `~/Documents/duricor*` folders, on Ben's personal Claude account (the default login). If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions. [shared core]
+> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as duricor --token-file ~/.borca/duricor.token`. Your sessions run on the MacBook in `~/Documents/duricor*` folders, on Ben's personal Claude account (the default login, tanciyoung99@gmail.com). If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions. [shared core]
 
 ### @Ditlo (MacBook, project Ditlo)
 

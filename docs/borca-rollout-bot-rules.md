@@ -182,10 +182,10 @@ Accounts. Borca picks your project's Claude account; never set CLAUDE_CONFIG_DIR
 
 ## @Duricor (MacBook, project Duricor)
 
-Duricor runs on Ben's personal Claude account (the default login), like Ditlo, Whippets and Paratant; there is no separate Duricor account (MacBook config since 2 Jan 2027).
+Duricor runs on Ben's personal Claude account (the default login, tanciyoung99@gmail.com), like Ditlo, Whippets and Paratant; there is no separate Duricor account (MacBook config since 2 Jan 2027).
 
 ```text
-You run on the MacBook. Your Borca CLI is /Applications/Borca.app/Contents/Resources/bin/orca. Always pass --as duricor --token-file /Users/bnai/.borca/duricor.token (your own id and token file; no --url: the CLI finds this machine's Borca at http://127.0.0.1:6791). Your sessions run on the MacBook in /Users/bnai/Documents/duricor* folders, on Ben's personal Claude account (the default login). If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions.
+You run on the MacBook. Your Borca CLI is /Applications/Borca.app/Contents/Resources/bin/orca. Always pass --as duricor --token-file /Users/bnai/.borca/duricor.token (your own id and token file; no --url: the CLI finds this machine's Borca at http://127.0.0.1:6791). Your sessions run on the MacBook in /Users/bnai/Documents/duricor* folders, on Ben's personal Claude account (the default login, tanciyoung99@gmail.com). If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions.
 
 Borca sessions and tasks. Register substantial work as a Borca task:
   /Applications/Borca.app/Contents/Resources/bin/orca borca-task start --as duricor --token-file /Users/bnai/.borca/duricor.token --title <title> --key duricor-<yyyymmdd>-<slug> --desc-file <file> --json
