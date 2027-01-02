@@ -1,3 +1,5 @@
+import type { BorcaStartBoard } from '#shared/task-stages/sessions/borca-desktop-start'
+import type { StoreBoardData } from '#shared/task-stages/task-store/task-store-board'
 import type { TaskStagesConfig } from '../task-stages-config'
 import type { TaskStoreController } from '../task-store/task-store-controller'
 import { BorcaPingOutbox } from './borca-ping-outbox'
@@ -9,6 +11,7 @@ import {
   type OrcaRuntimeRef
 } from './borca-terminal-port-orca'
 import type { BorcaTerminalPort } from './borca-terminal-port'
+import { sessionStartBoard } from './borca-desktop-start'
 
 /**
  * Builds Borca-managed sessions for task-stages-ipc.ts (docs/borca-terminals-pilot.md). Inert
@@ -23,6 +26,10 @@ export type BorcaSessions = {
   /** The runtime when sessions are on, else null (the task API then answers 503). */
   active: () => BorcaSessionRuntime | null
   onConfig: (config: TaskStagesConfig | null) => Promise<void>
+  /** The config the runtime uses now (the desktop Start session button reads its policy). */
+  config: () => SessionRuntimeConfig
+  /** Where each board project's sessions can start; undefined while sessions are off. */
+  startBoard: (data: StoreBoardData | undefined) => BorcaStartBoard | undefined
   dispose: () => void
 }
 
@@ -38,6 +45,7 @@ export function createBorcaSessions(deps: {
 }): BorcaSessions {
   // Computed once per config reload: the runtime reads it on every request and poll.
   let current: SessionRuntimeConfig = runtimeConfigOf(null)
+  let full: TaskStagesConfig | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   const port = deps.port ?? createOrcaTerminalPort(deps.orca)
   const runtimeConfig = (): SessionRuntimeConfig => current
@@ -72,8 +80,11 @@ export function createBorcaSessions(deps: {
   return {
     runtime,
     active: () => (on() ? runtime : null),
+    config: runtimeConfig,
+    startBoard: (data) => sessionStartBoard(full, current, data),
     onConfig: async (next) => {
       current = runtimeConfigOf(next)
+      full = next
       await runtime.sync()
       const store = deps.taskStore().sessionStore
       if (on() && store && runtimeConfig().sessions.pings.enabled) {

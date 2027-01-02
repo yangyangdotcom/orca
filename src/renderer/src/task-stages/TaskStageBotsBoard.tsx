@@ -17,7 +17,7 @@ import type { TaskStageCardModel } from './task-stage-card-model'
 import { useTaskStagesStore } from './task-stages-store'
 import { setBotsSelection } from './use-board-view'
 import { BotTaskRow, Since } from './BotTaskRow'
-import { BorcaNewTaskButton } from './BorcaTaskActions'
+import { BorcaLaneActions } from './BorcaStartSession'
 import { BorcaStoreSource } from './BorcaStoreSource'
 
 const LANE_STATE_STYLE: Record<BotLaneState, string> = {
@@ -91,8 +91,8 @@ function BotLaneColumn({
       <div
         className={`min-h-0 px-2 pb-1 pt-2 ${fill ? 'scrollbar-sleek flex-1 overflow-y-auto' : ''}`}
       >
-        {canCreate && lane.project ? (
-          <BorcaNewTaskButton project={lane.project} bot={lane.id} />
+        {lane.project ? (
+          <BorcaLaneActions project={lane.project} bot={lane.id} canCreate={canCreate} />
         ) : null}
         {lane.current.map((card) => (
           <HerdrTaskCard key={card.key} card={card} />

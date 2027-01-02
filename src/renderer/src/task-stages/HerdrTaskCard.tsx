@@ -12,6 +12,7 @@ import { HerdrCardLiveLine } from './HerdrCardLiveLine'
 import { documentVisibility, startOutputAutoRefresh } from './herdr-output-auto-refresh'
 import { BorcaTaskDetails, BorcaTaskSummary } from './BorcaTaskCardInfo'
 import { BorcaTaskActions } from './BorcaTaskActions'
+import { BorcaStartSessionButton } from './BorcaStartSession'
 import { useBorcaTaskStoreOn } from './use-borca-task-providers'
 import { useTaskStagesStore } from './task-stages-store'
 import { isBorcaTab } from '#shared/task-stages/sessions/borca-session-tabs'
@@ -274,6 +275,9 @@ export function HerdrTaskCard({
           ) : null}
           {store ? <BorcaTaskDetails task={store} /> : null}
           {store && !mirror ? <BorcaTaskActions task={store} /> : null}
+          {store && !store.unassigned ? (
+            <BorcaStartSessionButton project={store.project} bot={store.ownerBot} task={store} />
+          ) : null}
           <HerdrClaudeAccountPicker card={card} />
           {linearCreate && !store && !storeOn ? <HerdrLinearIssueCreate card={card} /> : null}
           <ul className="space-y-0.5">

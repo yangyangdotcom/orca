@@ -18,10 +18,18 @@ import type {
 import type { TASK_STAGES_IPC_CHANNELS } from '#shared/task-stages/task-stages-api'
 import type { TaskStore } from '../task-store/task-store'
 import type { BorcaSessionRuntime } from './borca-session-runtime'
+import type { SessionRuntimeConfig, SessionStorePort } from './borca-session-types'
+import { desktopStartOptions, startFromDesktop, type FolderFs } from './borca-desktop-start'
+import {
+  parseStoreStartSessionArgs,
+  type BorcaStartOptions,
+  type BorcaStartSessionResult
+} from '#shared/task-stages/sessions/borca-desktop-start'
 
 /**
  * Desktop buttons on the Bots view and Stages view (docs/borca-terminals-pilot.md, "Desktop"):
- * + New task, Mark done, Assign to bot, and Last output / Jump / Reply on a Borca session row.
+ * + New task, Mark done, Assign to bot, ▶ Start session, and Last output / Jump / Reply on a Borca
+ * session row.
  * They act as Ben (the admin identity) through the same store and session code the task API uses,
  * so every rule (open task, known bot, send only if idle) applies unchanged. Nothing here runs
  * while the store is off: the handlers answer "store is off" and the buttons are not shown.
@@ -38,6 +46,13 @@ function failure(error: unknown): { ok: false; error: string } {
 export type BorcaDesktopDeps = {
   store: () => TaskStore | null
   sessions: () => BorcaSessionRuntime | null
+  /** ▶ Start session: where session records go (a satellite's central link too). */
+  sessionStore?: () => SessionStorePort | null
+  /** ▶ Start session: the runtime's config (policy, accounts, machine); null = sessions off. */
+  sessionConfig?: () => SessionRuntimeConfig | null
+  /** Tests inject the folder list's fs and home folder. */
+  fs?: FolderFs
+  homeDir?: () => string
 }
 
 type Channel = (typeof TASK_STAGES_IPC_CHANNELS)[number]
@@ -126,6 +141,40 @@ export function registerBorcaDesktopHandlers(ipc: BorcaIpcRegistrar, deps: Borca
       } catch (error) {
         return failure(error)
       }
+    }
+  )
+
+  const startDeps = () => {
+    const config = deps.sessionConfig?.() ?? null
+    return {
+      sessions: () => (config ? deps.sessions() : null),
+      store: deps.store,
+      sessionStore: () => deps.sessionStore?.() ?? null,
+      config: () => config!,
+      ...(deps.fs ? { fs: deps.fs } : {}),
+      ...(deps.homeDir ? { homeDir: deps.homeDir } : {})
+    }
+  }
+
+  ipc.handle(
+    'taskStages:borcaStartOptions',
+    async (_event, project: unknown): Promise<BorcaStartOptions> => {
+      try {
+        return await desktopStartOptions(startDeps(), project)
+      } catch (error) {
+        return failure(error)
+      }
+    }
+  )
+
+  ipc.handle(
+    'taskStages:borcaStartSession',
+    async (_event, args: unknown): Promise<BorcaStartSessionResult> => {
+      const parsed = parseStoreStartSessionArgs(args)
+      if ('error' in parsed) {
+        return { ok: false, kind: 'invalid', error: parsed.error, keepKey: true }
+      }
+      return startFromDesktop(startDeps(), parsed)
     }
   )
 

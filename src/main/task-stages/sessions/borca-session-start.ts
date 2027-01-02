@@ -57,6 +57,30 @@ export type SessionStartContext = {
   ) => BorcaSessionBackend
 }
 
+/**
+ * The project's roots on this machine with symlinks resolved; a `name*` root keeps its prefix on
+ * the resolved parent. A configured root that does not exist here allows nothing.
+ */
+export async function resolveRealRoots(
+  fs: Pick<SessionStartContext['fs'], 'realpath'>,
+  roots: readonly string[]
+): Promise<string[]> {
+  const realRoots: string[] = []
+  for (const root of roots) {
+    const pattern = splitRootPattern(root)
+    try {
+      realRoots.push(
+        pattern
+          ? `${await fs.realpath(pattern.parent)}/${pattern.prefix}*`
+          : await fs.realpath(root)
+      )
+    } catch {
+      // Not on this machine.
+    }
+  }
+  return realRoots
+}
+
 export async function planSessionStart(
   ctx: SessionStartContext,
   identity: StoreIdentity,
@@ -108,19 +132,7 @@ export async function planSessionStart(
   if (!(await ctx.fs.isDirectory(realCwd))) {
     throw invalid(`cwd ${input.cwd.slice(0, 200)} is not a folder`)
   }
-  const realRoots: string[] = []
-  for (const root of policy.roots[machine] ?? []) {
-    const pattern = splitRootPattern(root)
-    try {
-      realRoots.push(
-        pattern
-          ? `${await ctx.fs.realpath(pattern.parent)}/${pattern.prefix}*`
-          : await ctx.fs.realpath(root)
-      )
-    } catch {
-      // A configured root that does not exist on this machine allows nothing.
-    }
-  }
+  const realRoots = await resolveRealRoots(ctx.fs, policy.roots[machine] ?? [])
   const cwdRefusal = checkSessionCwd(project, policy, machine, realCwd, realRoots)
   if (cwdRefusal) {
     throw refusal(cwdRefusal)

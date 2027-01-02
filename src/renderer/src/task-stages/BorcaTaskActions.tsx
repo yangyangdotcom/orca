@@ -184,14 +184,24 @@ export function BorcaTaskActions({ task }: { task: StoreBoardTask }): React.JSX.
 export function BorcaNewTaskButton({
   project,
   bot,
-  defaultOpen = false
+  defaultOpen = false,
+  open: openProp,
+  onOpenChange
 }: {
   project: string
   bot: string
   defaultOpen?: boolean
+  /** Controlled open state (the lane shows one form at a time, BorcaLaneActions). */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }): React.JSX.Element {
   const t = useTranslate()
-  const [open, setOpen] = useState(defaultOpen)
+  const [ownOpen, setOwnOpen] = useState(defaultOpen)
+  const open = openProp ?? ownOpen
+  const setOpen = (next: boolean): void => {
+    setOwnOpen(next)
+    onOpenChange?.(next)
+  }
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [busy, setBusy] = useState<Busy>({ status: 'idle' })

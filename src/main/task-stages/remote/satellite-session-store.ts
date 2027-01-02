@@ -109,6 +109,7 @@ export class SatelliteSessionStore implements SessionStorePort {
     if (identity.kind !== 'bot') {
       throw new TaskStoreError('forbidden', 'sessions are started by bots on a satellite')
     }
+    // `by` (Ben at this desktop board) is only ever admin@<this machine>; the central store checks.
     const { machine: _machine, ...rest } = input
     let body: Record<string, unknown>
     try {

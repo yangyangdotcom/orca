@@ -33,6 +33,11 @@ export type ReserveSessionInput = {
   cwd: string
   model: string | null
   account: string
+  /**
+   * Who started it, when not the caller: Ben at a satellite's desktop board starts for a bot
+   * through the machine token, recorded as `admin@<machine>` (docs/borca-terminals-pilot.md).
+   */
+  by?: string
 }
 
 export type SessionPatch = Partial<
@@ -173,7 +178,7 @@ export function reserveStoreSession(
     startedAt: at,
     closedAt: null,
     closeReason: null,
-    by: actorOf(identity)
+    by: input.by ?? actorOf(identity)
   }
   const next = bump({ ...task, sessions: [...sessionsOf(task), session] }, at)
   const m = commit(
@@ -188,7 +193,8 @@ export function reserveStoreSession(
     ],
     at
   )
-  return { ...m, session, reused: false }
+  const events = input.by ? m.events.map((e) => ({ ...e, actor: input.by! })) : m.events
+  return { ...m, events, session, reused: false }
 }
 
 /**

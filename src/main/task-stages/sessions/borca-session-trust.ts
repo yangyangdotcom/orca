@@ -61,7 +61,9 @@ export async function preTrustFolder(
   write: FolderTrustWriter,
   identity: StoreIdentity,
   plan: Pick<SessionStartPlan, 'realCwd' | 'accountConfigFile' | 'account'>,
-  now: number
+  now: number,
+  /** Recorded instead of the identity's actor (Ben on a satellite: `admin@<machine>`). */
+  actor?: string
 ): Promise<{ record: StoreFolderTrust; warning?: string }> {
   let outcome: string
   try {
@@ -75,7 +77,7 @@ export async function preTrustFolder(
     configFile: plan.accountConfigFile,
     outcome,
     at: new Date(now).toISOString(),
-    by: actorOf(identity)
+    by: actor ?? actorOf(identity)
   }
   return TRUSTED.has(outcome)
     ? { record }
@@ -94,10 +96,11 @@ export async function recordFolderTrust(
     plan: SessionStartPlan
     sessionId: string
     now: number
+    actor?: string
   }
 ): Promise<{ warning?: string }> {
   const { identity, store, plan, sessionId } = args
-  const { record, warning } = await preTrustFolder(deps.write, identity, plan, args.now)
+  const { record, warning } = await preTrustFolder(deps.write, identity, plan, args.now, args.actor)
   await store
     .patchSession(plan.project, identity, sessionId, { folderTrust: record })
     .catch((error: unknown) => deps.log(`trust record not saved: ${errorMessage(error)}`))

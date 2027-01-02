@@ -225,7 +225,23 @@ export class CentralMachineApi {
 
   private async reserve(req: IncomingMessage, scope: MachineScope, body: unknown): Promise<Reply> {
     const identity = this.botFor(req, scope)
-    const raw = fields(body, ['task', 'key', 'title', 'role', 'bot', 'cwd', 'model', 'account'])
+    const raw = fields(body, [
+      'task',
+      'key',
+      'title',
+      'role',
+      'bot',
+      'cwd',
+      'model',
+      'account',
+      'by'
+    ])
+    // Ben's Start session on the satellite's desktop board: the satellite vouches for Ben on its
+    // own machine only, as it vouches for its bots (docs/borca-terminals-pilot.md).
+    const by = raw.by
+    if (by !== undefined && by !== `admin@${scope.machine}`) {
+      throw new TaskStoreError('invalid', `by may only be admin@${scope.machine}`)
+    }
     const taskId = text(raw, 'task', 41)
     const task = this.deps.store.get(identity, taskId)
     this.inScope(scope, task.project)
@@ -238,7 +254,8 @@ export class CentralMachineApi {
       bot: text(raw, 'bot', 64),
       cwd: text(raw, 'cwd', 1024),
       model: optionalText(raw.model, 64),
-      account: text(raw, 'account', 64, ACCOUNT)
+      account: text(raw, 'account', 64, ACCOUNT),
+      ...(typeof by === 'string' ? { by } : {})
     })
     return { status: reserved.reused ? 200 : 201, body: { ok: true, ...reserved } }
   }

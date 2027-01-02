@@ -69,6 +69,12 @@ export type StartSessionInput = {
   backend: string | null
   /** Pre-trust the cwd in the project's Claude account (opt-in, docs/borca-rollout.md). */
   trustFolder: boolean
+  /**
+   * Desktop only, never from the task API: the actor recorded when it is not the caller. Ben's
+   * Start session on a satellite runs as the lane's bot (the satellite can only reserve for
+   * bots) and records `admin@<machine>`.
+   */
+  actor?: string
 }
 
 export type SessionView = {

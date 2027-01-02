@@ -249,6 +249,8 @@ const api = {
     borcaReadSession: (id) => ipcRenderer.invoke('taskStages:borcaReadSession', id),
     borcaFocusSession: (id) => ipcRenderer.invoke('taskStages:borcaFocusSession', id),
     borcaSendSession: (id, text) => ipcRenderer.invoke('taskStages:borcaSendSession', id, text),
+    borcaStartOptions: (project) => ipcRenderer.invoke('taskStages:borcaStartOptions', project),
+    borcaStartSession: (args) => ipcRenderer.invoke('taskStages:borcaStartSession', args),
     onChanged: (listener) =>
       subscribeToIpc('taskStages:changed', (_event, snapshot) => listener(snapshot))
   } satisfies TaskStagesApi

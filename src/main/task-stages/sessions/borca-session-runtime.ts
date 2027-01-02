@@ -49,13 +49,7 @@ import {
   accountLaunchEnv
 } from './borca-session-account'
 
-export type {
-  PingRequest,
-  SessionRuntimeConfig,
-  SessionRuntimeDeps,
-  SessionView,
-  StartSessionInput
-} from './borca-session-types'
+export type { PingRequest, SessionRuntimeConfig, StartSessionInput } from './borca-session-types'
 
 /**
  * Borca-managed Claude sessions (docs/borca-terminals-pilot.md): the rules behind the bots'
@@ -204,7 +198,8 @@ export class BorcaSessionRuntime {
       bot,
       cwd: realCwd,
       model: input.model,
-      account: account.key
+      account: account.key,
+      by: input.actor
     })
     if (reserved.reused) {
       return {
@@ -219,7 +214,7 @@ export class BorcaSessionRuntime {
       const trust = input.trustFolder
         ? await recordFolderTrust(
             { write: this.deps.trustFolder ?? DEFAULT_TRUST_WRITER, log: (m) => this.log(m) },
-            { identity, store, plan, sessionId: session.id, now: this.now() }
+            { identity, store, plan, sessionId: session.id, now: this.now(), actor: input.actor }
           )
         : {}
       let created
@@ -281,7 +276,7 @@ export class BorcaSessionRuntime {
         void this.tracker.refresh(track)
       }
       this.log(
-        `started ${session.id} (${title}) in ${realCwd} as ${account.key} for ${actorOf(identity)}`
+        `started ${session.id} (${title}) in ${realCwd} as ${account.key} for ${input.actor ?? actorOf(identity)}`
       )
       return { session: this.view(project, saved), reused: false, ...(warning ? { warning } : {}) }
     })

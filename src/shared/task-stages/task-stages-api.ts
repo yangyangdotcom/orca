@@ -19,6 +19,11 @@ import type {
   StoreCloseArgs,
   StoreCreateArgs
 } from './sessions/borca-desktop-actions'
+import type {
+  BorcaStartOptions,
+  BorcaStartSessionResult,
+  StoreStartSessionArgs
+} from './sessions/borca-desktop-start'
 
 export const TASK_STAGES_IPC_CHANNELS = [
   'taskStages:snapshot',
@@ -36,7 +41,9 @@ export const TASK_STAGES_IPC_CHANNELS = [
   'taskStages:storeAssignTask',
   'taskStages:borcaReadSession',
   'taskStages:borcaFocusSession',
-  'taskStages:borcaSendSession'
+  'taskStages:borcaSendSession',
+  'taskStages:borcaStartOptions',
+  'taskStages:borcaStartSession'
 ] as const
 export const TASK_STAGES_CHANGED_CHANNEL = 'taskStages:changed'
 
@@ -76,5 +83,9 @@ export type TaskStagesApi = {
   borcaReadSession: (sessionId: string) => Promise<HerdrTabReadResult>
   borcaFocusSession: (sessionId: string) => Promise<HerdrTabFocusResult>
   borcaSendSession: (sessionId: string, text: string) => Promise<HerdrInputResult>
+  /** ▶ Start session: the project's folders (inside its roots here), models and account. */
+  borcaStartOptions: (project: string) => Promise<BorcaStartOptions>
+  /** ▶ Start session as Ben, through the same start path and policy as `session start`. */
+  borcaStartSession: (args: StoreStartSessionArgs) => Promise<BorcaStartSessionResult>
   onChanged: (listener: (snapshot: TaskStagesSnapshot) => void) => () => void
 }

@@ -13,6 +13,7 @@ import type {
   StoreTaskState
 } from './task-store-types'
 import type { BorcaSessionLiveState } from '../sessions/borca-session-gate'
+import type { BorcaStartBoard } from '../sessions/borca-desktop-start'
 
 /**
  * What the boards show from the task store (docs/borca-task-store.md, "Board"). Main builds a
@@ -191,6 +192,11 @@ export type StoreBoardData = {
   mirror?: StoreMirrorInfo
   /** Present on the central store with satellites: their last reports. */
   machines?: StoreMachineSeen[]
+  /**
+   * Desktop only, present while sessions are on: where each project's sessions can start, for
+   * the "▶ Start session" button (borca-desktop-start.ts). Machine names and models only.
+   */
+  sessionStart?: BorcaStartBoard
 }
 
 const clip = (value: string | null | undefined, max: number): string | null =>

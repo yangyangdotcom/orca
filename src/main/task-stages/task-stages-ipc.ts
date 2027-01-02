@@ -21,6 +21,7 @@ import { taskStoreSyncInput, withTaskStore } from './task-store/task-store-sync'
 import { createBorcaSessions, type BorcaSessions } from './sessions/borca-sessions-wiring'
 import { agentHookServer } from '../agent-hooks/server/agent-hook-server'
 import { registerBorcaDesktopHandlers } from './sessions/borca-desktop-ipc'
+import { withSessionStart } from './sessions/borca-desktop-start'
 import type { StoreBoardData } from '#shared/task-stages/task-store/task-store-board'
 import { respondHerdrPermission, sendHerdrInput } from './herdr-input-actions'
 import { isHerdrPermissionDecision, parseSendHerdrInputArgs } from './herdr-input-commands'
@@ -71,8 +72,13 @@ function getService(): TaskStagesService {
   // Borca task store and the bots' task API (docs/borca-task-store.md): off unless configured.
   // Its board data joins every snapshot here, so the Herdr poll itself stays unchanged.
   let lastHerdr: TaskStagesSnapshot | null = null
+  // Desktop only: where each project's sessions can start (▶ Start session).
+  const boardData = (): StoreBoardData | undefined => {
+    const data = taskStore.boardData()
+    return withSessionStart(data, sessions.startBoard(data))
+  }
   const publish = (snapshot: TaskStagesSnapshot): void => {
-    const full = withTaskStore(snapshot, taskStore.boardData())
+    const full = withTaskStore(snapshot, boardData())
     broadcastToAllWindows(TASK_STAGES_CHANGED_CHANNEL, full)
     live.onSnapshot(full)
   }
@@ -103,7 +109,7 @@ function getService(): TaskStagesService {
   })
   borcaSessions = sessions
   borcaStore = taskStore
-  storeBoard = () => taskStore.boardData()
+  storeBoard = boardData
   const created = new TaskStagesService({
     profileDir,
     broadcast: (snapshot) => {
@@ -169,7 +175,10 @@ export function registerTaskStagesHandlers(
       getService()
       return borcaStore?.store ?? null
     },
-    sessions: () => borcaSessions?.active() ?? null
+    sessions: () => borcaSessions?.active() ?? null,
+    // ▶ Start session: the session records' store (a satellite's link too) and the policy.
+    sessionStore: () => borcaStore?.sessionStore ?? null,
+    sessionConfig: () => borcaSessions?.config() ?? null
   })
   ipc.handle('taskStages:snapshot', async () =>
     withTaskStore(await getService().getSnapshot(), storeBoard())
