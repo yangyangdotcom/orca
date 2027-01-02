@@ -68,6 +68,8 @@ export type WebBoardCard = {
   /** The desktop board's "hide finished and idle" reason; the page's toggle shows them. */
   hidden: BoardHideReason | null
   state: SessionState | null
+  /** The live line's word when it differs from `state`: `trust` for a session on the trust prompt. */
+  stateWord?: string
   activity: string | null
   since: number | null
   turns: number | null

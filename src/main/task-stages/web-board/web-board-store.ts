@@ -120,8 +120,12 @@ export function webStoreCards(
       ],
       null
     )
+    // Same word as the desktop card's live line (liveStateWord): `trust`, not `permission`.
+    const primary = sessions.find((x) => x.title === progress.tab)
+    const stateWord = primary?.state === 'trust' ? 'trust' : undefined
     return {
       key: `store:${task.id}`,
+      ...(stateWord ? { stateWord } : {}),
       game: sources[0]?.game ?? task.project,
       task: task.title,
       taskKey: task.id,

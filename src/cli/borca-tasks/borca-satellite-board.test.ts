@@ -358,10 +358,12 @@ describe('a satellite session on the trust prompt, on the central board', () => 
     const card = view.cards.find((c) => c.key === `store:${task}`)!
     expect(card.flag).toEqual({ kind: 'permission', trust: true })
     expect(card.attention).toBe(true)
+    expect(card.stateWord).toBe('trust')
     expect(card.store!.sessions).toEqual([
       expect.objectContaining({ id: session, machine: 'macbook', state: 'trust' })
     ])
     // The page labels that flag "Trust folder?" (same words as the desktop badge).
     expect(WEB_BOARD_CLIENT_JS).toContain("flag.trust ? 'Trust folder?' : 'Needs permission'")
+    expect(WEB_BOARD_CLIENT_JS).toContain('sinceSpan(card.state, card.since, card.stateWord)')
   })
 })

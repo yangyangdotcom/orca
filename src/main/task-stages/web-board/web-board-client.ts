@@ -68,11 +68,12 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
     for (var i = 0; i < stages.length; i += 1) { if (stages[i].id === id) { return stages[i].label; } }
     return id;
   }
-  function sinceSpan(state0, since) {
+  function sinceSpan(state0, since, word) {
     var span = el('span', 'state-' + (state0 || 'unknown'));
+    var label = word || state0 || '';
     span.setAttribute('data-since', String(since));
-    span.setAttribute('data-state-name', state0 || '');
-    span.textContent = (state0 || '') + ' ' + elapsed(serverNow() - since);
+    span.setAttribute('data-state-name', label);
+    span.textContent = label + ' ' + elapsed(serverNow() - since);
     return span;
   }
 
@@ -132,7 +133,7 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
     var meta = el('div', 'meta');
     var parts = [];
     if (inAttention) { parts.push(document.createTextNode(stageLabel(card.stage))); }
-    if (card.since !== null && card.since !== undefined) { parts.push(sinceSpan(card.state, card.since)); }
+    if (card.since !== null && card.since !== undefined) { parts.push(sinceSpan(card.state, card.since, card.stateWord)); }
     else if (card.state) { parts.push(el('span', 'state-' + card.state, card.state)); }
     if (card.turns !== null && card.turns !== undefined) { parts.push(document.createTextNode('turn ' + card.turns)); }
     if (card.steps) { parts.push(document.createTextNode(card.steps.done + '/' + card.steps.total + ' steps')); }

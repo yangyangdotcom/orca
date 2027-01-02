@@ -42,7 +42,7 @@ There is no second store and no local id: a satellite never writes tasks of its 
   - Since borca.14 a satellite's report **republishes the board** when it changes something (a session appears, leaves or changes state, a machine is seen for the first time or again), and once more when a silent machine passes the 30 s mark. The central store decides online/offline (`machines[].online`). Before, the board only moved on a Herdr change, a store write or a local session change, which caused the 2 Jan rollout bug below.
 - **Satellites:** a **read-only mirror** of the projects that machine serves (mac-mini: zhy; MacBook: Duricor, Ditlo, Whippets). Header: "Mirror of the central store (<url>), read-only · synced <time>", amber "stale since <time>" while DR4BFHS is away. **+ New task**, **Mark done** and **Assign to bot** are off on a mirror. Jump and Reply still work for sessions running on that machine.
 - **Phone board:** store cards list their Borca sessions (title, **Borca** badge, exact live state, machine), read-only. A session on a prompt (trust included) puts the card and its bot lane in Needs you, with the same badge as the desktop.
-- **Badge:** a store card with a Borca session on a prompt shows **Needs permission**; when every blocked session is on the folder-trust prompt it shows **Trust folder?** instead (desktop card, compact row and phone card), and the card's live line says `trust 1m 30s`.
+- **Badge:** a store card with a Borca session on a prompt shows **Needs permission**; when every blocked session is on the folder-trust prompt it shows **Trust folder?** instead (desktop card, compact row and phone card), and the card's live line says `trust 1m 30s` (desktop and phone).
 
 ### The 2 Jan 2027 board bug (fixed in borca.14)
 
