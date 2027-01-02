@@ -68,7 +68,7 @@ Each machine has its own `task-stages.json`, so "the zhy account folder differs 
 | `configDir`       | Absolute folder Claude runs with (`CLAUDE_CONFIG_DIR`). Must exist, else every start is refused.                                                                                                                                           |
 | `"default": true` | Instead of `configDir`: the default `~/.claude` login, the one cswap switches. Borca sets no `CLAUDE_CONFIG_DIR` and removes an inherited one. Requires `email`.                                                                           |
 | `email`           | The login Borca expects. Before every start it reads `oauthAccount.emailAddress` from that account's Claude config (never credentials) and refuses on a mismatch or no login. Required for a default account (cswap may have switched it). |
-| `projects`        | Projects this account may serve. A Duricor task on the personal account, or a Ditlo/Whippets task on the Duricor account, is refused.                                                                                                      |
+| `projects`        | Projects this account may serve. A task of a project the account does not list is refused (for example a zhy task on the MacBook's personal account).                                                                                      |
 
 Also refused: two accounts on one folder (or two default logins), an Orca-managed Claude account selected in Orca (as in borca.12), for a default-login account also any `CLAUDE_CONFIG_DIR` in Orca's own host account env (a real-path test found Orca merges it into a launch that sets none; a folder account's own value still wins, as before), a `projectClaudeAccount` mapping to another folder. Never a fallback to Default; Borca never runs cswap.
 
@@ -167,16 +167,11 @@ Borca borca.8 is installed; update it to the Phase 4 build first (Ben).
   }
 },
 "claudeAccounts": {
-  "duricor": {
-    "label": "duricor",
-    "configDir": "<DURICOR CLAUDE_CONFIG_DIR — Ben must supply the real folder; none was found on the MacBook>",
-    "projects": ["duricor"]
-  },
   "personal": {
     "label": "personal",
     "default": true,
     "email": "<personal Claude login e-mail>",
-    "projects": ["ditlo", "whippets", "paratant"]
+    "projects": ["duricor", "ditlo", "whippets", "paratant"]
   }
 },
 "sessions": {
@@ -187,7 +182,7 @@ Borca borca.8 is installed; update it to the Phase 4 build first (Ben).
     "duricor": {
       "machines": ["macbook"],
       "roots": { "macbook": ["/Users/bnai/Documents/duricor*"] },
-      "claudeAccount": "duricor",
+      "claudeAccount": "personal",
       "models": ["opus", "fable"]
     },
     "ditlo": {
@@ -212,8 +207,8 @@ Borca borca.8 is installed; update it to the Phase 4 build first (Ben).
 }
 ```
 
-- **The Duricor folder is a placeholder.** Until Ben supplies it (and the folder exists and is signed in to the Duricor account), every Duricor start is refused with `account-refused`; Duricor keeps Herdr. If Duricor is in fact used through cswap on the default `~/.claude`, it cannot share that login with Ditlo/Whippets: Borca refuses two default accounts. Give Duricor its own folder.
-- The personal account is the default `~/.claude` login. If cswap has switched it to another account, Ditlo and Whippets starts are refused ("signed in to another Claude account"); switch back yourself, Borca never does.
+- **Duricor uses Ben's personal Claude account**, not an account of its own (the MacBook config since 2 Jan 2027): there is no `duricor` entry in `claudeAccounts`, `personal.projects` lists `duricor`, `sessions.projects.duricor.claudeAccount` is `"personal"` and `sessions.bots.duricor` is `"borca"`. Duricor, Ditlo, Whippets and Paratant share that login and never each other's folders (the `name*` roots keep them apart).
+- The personal account is the default `~/.claude` login (Ben's own). If cswap has switched it to another account, Duricor, Ditlo, Whippets and Paratant starts are refused ("signed in to another Claude account"); switch back yourself, Borca never does.
 - No `zhy` policy on the MacBook: zhy bots never run there (and the MacBook mirror holds no zhy data).
 - Models: the same `opus`/`fable` labels as zhy; change per project if Duricor/Ditlo/Whippets use others.
 
@@ -267,7 +262,7 @@ Ben's personal map-centric social app (iPhone and Android), Grok Bot `2b015486-5
 
    ```json
    "claudeAccounts": {
-     "personal": { "label": "personal", "default": true, "email": "<personal Claude login e-mail>", "projects": ["ditlo", "whippets", "paratant"] }
+     "personal": { "label": "personal", "default": true, "email": "<personal Claude login e-mail>", "projects": ["duricor", "ditlo", "whippets", "paratant"] }
    },
    "sessions": {
      "bots": { "paratant": "borca" },
@@ -358,19 +353,19 @@ Send each bot its block at cutover, after its machine's config is in place. `<CL
 
 ### @Duricor (MacBook, project Duricor)
 
-> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as duricor --token-file ~/.borca/duricor.token`. Your sessions run on the MacBook in `~/Documents/duricor*` folders, on the Duricor Claude account only, never the personal one. Until Ben has set up the Duricor account folder, `session start` answers `account-refused` (exit 5): keep using Herdr and tell Ben once. [shared core]
+> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as duricor --token-file ~/.borca/duricor.token`. Your sessions run on the MacBook in `~/Documents/duricor*` folders, on Ben's personal Claude account (the default login). If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions. [shared core]
 
 ### @Ditlo (MacBook, project Ditlo)
 
-> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as ditlo --token-file ~/.borca/ditlo.token`. Your sessions run on the MacBook in `~/Documents/ditlo*` folders, on Ben's personal Claude account (the default login), never the Duricor account. If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions. [shared core]
+> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as ditlo --token-file ~/.borca/ditlo.token`. Your sessions run on the MacBook in `~/Documents/ditlo*` folders, on Ben's personal Claude account (the default login). If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions. [shared core]
 
 ### @Whippets (MacBook, project Whippets)
 
-> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as whippets --token-file ~/.borca/whippets.token`. Your sessions run on the MacBook in `~/Documents/whippets*` folders, on Ben's personal Claude account (the default login), never the Duricor account. If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions. [shared core]
+> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as whippets --token-file ~/.borca/whippets.token`. Your sessions run on the MacBook in `~/Documents/whippets*` folders, on Ben's personal Claude account (the default login). If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions. [shared core]
 
 ### @Paratant (MacBook, project Paratant)
 
-> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as paratant --token-file ~/.borca/paratant.token`. Your sessions run on the MacBook in `~/Documents/paratant*` folders, on Ben's personal Claude account (the default login), never the Duricor account. If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions. [shared core]
+> You run on the MacBook. `<CLI>` = `/Applications/Borca.app/Contents/Resources/bin/orca`; always `--as paratant --token-file ~/.borca/paratant.token`. Your sessions run on the MacBook in `~/Documents/paratant*` folders, on Ben's personal Claude account (the default login). If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions. [shared core]
 
 ## Isolation
 
@@ -396,7 +391,7 @@ Built and tested on the Linux dev box only (unit tests, real HTTP servers in one
 
 - Tailscale reachability of DR4BFHS:6791 from both Macs (Windows Firewall on the Tailscale interface) and the mac-mini Borca install.
 - The trust prompt's screen text on macOS, and Claude's behaviour with a pre-trusted folder (`--trust-folder`) in a real account folder and in the default `~/.claude.json`.
-- `oauthAccount.emailAddress` as the login marker after a cswap switch (cswap's exact behaviour was not inspected); the real mac-mini zhy folder and the Duricor folder (placeholder).
+- `oauthAccount.emailAddress` as the login marker after a cswap switch (cswap's exact behaviour was not inspected); the real mac-mini zhy folder.
 - Orca's hook plugin and status rows for Claude started with the default login (no `CLAUDE_CONFIG_DIR`) on macOS.
 - Live-state reports every 5 s and the 30 s offline threshold over a real network; long DR4BFHS outages (the pending queue has no size cap).
 - The board mirror, machines strip and phone session rows in the real Electron app (checked as component fixtures and fixture data only).

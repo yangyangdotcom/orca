@@ -10,7 +10,6 @@ export const FIXTURE_CENTRAL_URL = 'http://100.64.0.10:6791'
 
 export const DR4BFHS_ZHY_ACCOUNT = 'C:/Users/User/.claude-swap-backup/sessions/9-zhy-fixture'
 export const MAC_MINI_ZHY_ACCOUNT = '/Users/mac2.02/.claude-zhy-fixture'
-export const MACBOOK_DURICOR_ACCOUNT = '/Users/bnai/.claude-duricor-fixture'
 
 const ZHY_MODELS = ['opus', 'fable']
 
@@ -102,8 +101,9 @@ export function macMiniConfig(): Record<string, unknown> {
 }
 
 /**
- * MacBook: @Duricor (its own account), @Ditlo, @Whippets and @Paratant (the default ~/.claude
- * login). Paratant's project and bot come from `orca borca-task admin add-bot` (PARATANT_REGISTRY).
+ * MacBook: @Duricor, @Ditlo, @Whippets and @Paratant, all on Ben's personal Claude account (the
+ * default ~/.claude login; Duricor has no account of its own since borca.15). Paratant's project
+ * and bot come from `orca borca-task admin add-bot` (PARATANT_REGISTRY).
  */
 export function macbookConfig(): Record<string, unknown> {
   return {
@@ -116,12 +116,11 @@ export function macbookConfig(): Record<string, unknown> {
       }
     },
     claudeAccounts: {
-      duricor: { label: 'duricor', configDir: MACBOOK_DURICOR_ACCOUNT, projects: ['duricor'] },
       personal: {
         label: 'personal',
         default: true,
         email: FIXTURE_PERSONAL_EMAIL,
-        projects: ['ditlo', 'whippets', 'paratant']
+        projects: ['duricor', 'ditlo', 'whippets', 'paratant']
       }
     },
     sessions: {
@@ -132,7 +131,7 @@ export function macbookConfig(): Record<string, unknown> {
         duricor: {
           machines: ['macbook'],
           roots: { macbook: ['/Users/bnai/Documents/duricor*'] },
-          claudeAccount: 'duricor',
+          claudeAccount: 'personal',
           models: ZHY_MODELS
         },
         ditlo: {
@@ -184,8 +183,7 @@ export const EXISTING_FOLDERS: Record<string, readonly string[]> = {
     '/Users/bnai/Documents/ditlo-web',
     '/Users/bnai/Documents/whippets-app',
     '/Users/bnai/Documents/paratant-ios',
-    '/Users/bnai/.claude',
-    MACBOOK_DURICOR_ACCOUNT
+    '/Users/bnai/.claude'
   ]
 }
 

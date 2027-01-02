@@ -22,7 +22,6 @@ import { createOrcaTerminalPort } from './borca-terminal-port-orca'
 import {
   DR4BFHS_ZHY_ACCOUNT,
   FIXTURE_PERSONAL_EMAIL,
-  MACBOOK_DURICOR_ACCOUNT,
   MAC_MINI_ZHY_ACCOUNT,
   dr4bfhsConfig,
   macMiniConfig,
@@ -210,20 +209,11 @@ describe('mac-mini (posix): @zhy and @zhy Vision under the mac-mini zhy folder',
   })
 })
 
-describe('MacBook (posix): Duricor on its own folder, Ditlo and Whippets on the checked default login', () => {
-  const logins = {
-    [`${MACBOOK_DURICOR_ACCOUNT}/.claude.json`]: null,
-    '/Users/bnai/.claude.json': FIXTURE_PERSONAL_EMAIL
-  }
-
-  it('@Duricor starts with CLAUDE_CONFIG_DIR set to the Duricor folder', async () => {
-    setPlatform('darwin')
-    const m = machine(macbookConfig(), machineFs('macbook'), fakeProbe('/Users/bnai', logins))
-    await m.startFor('duricor', 'duricor', '/Users/bnai/Documents/duricor-wpt')
-    expect(m.spawned()[0]!.env?.CLAUDE_CONFIG_DIR).toBe(MACBOOK_DURICOR_ACCOUNT)
-  })
+describe("MacBook (posix): Duricor, Ditlo, Whippets and Paratant on Ben's checked default login", () => {
+  const logins = { '/Users/bnai/.claude.json': FIXTURE_PERSONAL_EMAIL }
 
   it.each([
+    ['duricor', '/Users/bnai/Documents/duricor-wpt'],
     ['ditlo', '/Users/bnai/Documents/ditlo-web'],
     ['whippets', '/Users/bnai/Documents/whippets-app'],
     ['paratant', '/Users/bnai/Documents/paratant-ios']
@@ -245,13 +235,20 @@ describe('MacBook (posix): Duricor on its own folder, Ditlo and Whippets on the 
       CLAUDE_CONFIG_DIR: '/Users/bnai/.orca-selected-claude'
     })
     const m = machine(macbookConfig(), machineFs('macbook'), fakeProbe('/Users/bnai', logins))
-    expect(
-      await refusedReason(m.startFor('ditlo', 'ditlo', '/Users/bnai/Documents/ditlo-web'))
-    ).toMatch(/account-refused:Orca's own Claude account settings would set CLAUDE_CONFIG_DIR/)
+    for (const [bot, cwd] of [
+      ['duricor', '/Users/bnai/Documents/duricor-wpt'],
+      ['ditlo', '/Users/bnai/Documents/ditlo-web']
+    ] as const) {
+      expect(await refusedReason(m.startFor(bot, bot, cwd))).toMatch(
+        /account-refused:Orca's own Claude account settings would set CLAUDE_CONFIG_DIR/
+      )
+    }
     expect(m.spawned()).toHaveLength(0)
-    // As in borca.12: Borca's accountEnv overrides Orca's env for a folder account.
-    await m.startFor('duricor', 'duricor', '/Users/bnai/Documents/duricor-wpt')
-    expect(m.spawned()[0]!.env?.CLAUDE_CONFIG_DIR).toBe(MACBOOK_DURICOR_ACCOUNT)
+    // As in borca.12: Borca's accountEnv overrides Orca's env for a folder account (the MacBook
+    // has none since borca.15, so the mac-mini's zhy folder stands in).
+    const mini = machine(macMiniConfig(), machineFs('mac-mini'), fakeProbe('/Users/mac2.02', {}))
+    await mini.startFor('zhy', 'vision', '/Users/mac2.02/Documents/DL/cloud_poker_ai-majsoul-brade')
+    expect(mini.spawned()[0]!.env?.CLAUDE_CONFIG_DIR).toBe(MAC_MINI_ZHY_ACCOUNT)
   })
 
   it('refuses when cswap switched the default login to another account', async () => {
@@ -274,12 +271,12 @@ describe('MacBook (posix): Duricor on its own folder, Ditlo and Whippets on the 
   it('refuses cross-account launches and cross-project folders', async () => {
     setPlatform('darwin')
     const config = macbookConfig()
+    const accounts = config.claudeAccounts as Record<string, Record<string, unknown>>
     const projects = (config.sessions as { projects: Record<string, Record<string, unknown>> })
       .projects
-    // A Duricor task on the personal account, a Ditlo/Whippets task on the Duricor account.
-    projects.duricor!.claudeAccount = 'personal'
+    // The personal account not listing Duricor, a Ditlo task on an account the MacBook lacks.
+    accounts.personal!.projects = ['ditlo', 'whippets', 'paratant']
     projects.ditlo!.claudeAccount = 'duricor'
-    projects.whippets!.claudeAccount = 'duricor'
     const m = machine(config, machineFs('macbook'), fakeProbe('/Users/bnai', logins))
     expect(
       await refusedReason(m.startFor('duricor', 'duricor', '/Users/bnai/Documents/duricor-wpt'))
@@ -288,25 +285,21 @@ describe('MacBook (posix): Duricor on its own folder, Ditlo and Whippets on the 
     )
     expect(
       await refusedReason(m.startFor('ditlo', 'ditlo', '/Users/bnai/Documents/ditlo-web'))
-    ).toMatch(/account-refused:Claude account duricor serves duricor, not ditlo/)
-    expect(
-      await refusedReason(m.startFor('whippets', 'whippets', '/Users/bnai/Documents/whippets-app'))
-    ).toMatch(/account-refused:Claude account duricor serves duricor, not whippets/)
-    // The real config: Ditlo may not start in a Duricor or Whippets folder.
+    ).toMatch(/account-refused:Claude account duricor is not defined in claudeAccounts/)
+    // The real config: one account, never each other's folders, never ~/Documents itself.
     const real = machine(macbookConfig(), machineFs('macbook'), fakeProbe('/Users/bnai', logins))
-    expect(
-      await refusedReason(real.startFor('ditlo', 'ditlo', '/Users/bnai/Documents/duricor-wpt'))
-    ).toMatch(/cwd-not-allowed/)
-    expect(await refusedReason(real.startFor('ditlo', 'ditlo', '/Users/bnai/Documents'))).toMatch(
-      /cwd-not-allowed/
-    )
-    // Paratant and Ditlo share the account, never each other's folders.
-    expect(
-      await refusedReason(real.startFor('paratant', 'paratant', '/Users/bnai/Documents/ditlo-web'))
-    ).toMatch(/cwd-not-allowed/)
-    expect(
-      await refusedReason(real.startFor('ditlo', 'ditlo', '/Users/bnai/Documents/paratant-ios'))
-    ).toMatch(/cwd-not-allowed/)
+    for (const [bot, cwd] of [
+      ['ditlo', '/Users/bnai/Documents/duricor-wpt'],
+      ['duricor', '/Users/bnai/Documents/ditlo-web'],
+      ['duricor', '/Users/bnai/Documents'],
+      ['ditlo', '/Users/bnai/Documents'],
+      ['paratant', '/Users/bnai/Documents/ditlo-web'],
+      ['ditlo', '/Users/bnai/Documents/paratant-ios']
+    ] as const) {
+      expect(await refusedReason(real.startFor(bot, bot, cwd)), `${bot} ${cwd}`).toMatch(
+        /cwd-not-allowed/
+      )
+    }
     expect([...m.spawned(), ...real.spawned()]).toHaveLength(0)
   })
 
@@ -323,7 +316,7 @@ describe('MacBook (posix): Duricor on its own folder, Ditlo and Whippets on the 
 describe('the real account probe (upstream Claude config resolver)', () => {
   it('reads the login of a folder account and of the default login, and nothing else', async () => {
     const home = join(root, 'home')
-    const folder = join(root, 'claude-duricor')
+    const folder = join(root, 'claude-folder-account')
     await mkdir(join(home, '.claude'), { recursive: true })
     await mkdir(folder, { recursive: true })
     await writeFile(
@@ -332,7 +325,7 @@ describe('the real account probe (upstream Claude config resolver)', () => {
     )
     await writeFile(
       join(folder, '.claude.json'),
-      JSON.stringify({ oauthAccount: { emailAddress: 'duricor-login@example.invalid' } })
+      JSON.stringify({ oauthAccount: { emailAddress: 'folder-login@example.invalid' } })
     )
     vi.stubEnv('HOME', home)
     vi.stubEnv('USERPROFILE', home)
@@ -342,7 +335,7 @@ describe('the real account probe (upstream Claude config resolver)', () => {
     const defaultFile = await DEFAULT_ACCOUNT_PROBE.configFile(null, cwd)
     expect(folderFile).toBe(join(folder, '.claude.json'))
     expect(defaultFile).toBe(join(home, '.claude.json'))
-    expect(await DEFAULT_ACCOUNT_PROBE.loginEmail(folderFile)).toBe('duricor-login@example.invalid')
+    expect(await DEFAULT_ACCOUNT_PROBE.loginEmail(folderFile)).toBe('folder-login@example.invalid')
     expect(await DEFAULT_ACCOUNT_PROBE.loginEmail(defaultFile)).toBe(
       'personal-login@example.invalid'
     )

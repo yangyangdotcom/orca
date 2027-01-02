@@ -182,10 +182,10 @@ Accounts. Borca picks your project's Claude account; never set CLAUDE_CONFIG_DIR
 
 ## @Duricor (MacBook, project Duricor)
 
-The Duricor account folder in the MacBook config is still a placeholder.
+Duricor runs on Ben's personal Claude account (the default login), like Ditlo, Whippets and Paratant; there is no separate Duricor account (MacBook config since 2 Jan 2027).
 
 ```text
-You run on the MacBook. Your Borca CLI is /Applications/Borca.app/Contents/Resources/bin/orca. Always pass --as duricor --token-file /Users/bnai/.borca/duricor.token (your own id and token file; no --url: the CLI finds this machine's Borca at http://127.0.0.1:6791). Your sessions run on the MacBook in /Users/bnai/Documents/duricor* folders, on the Duricor Claude account only, never the personal one. Until Ben has set up the Duricor account folder, `session start` answers `account-refused` (exit 5): keep using Herdr and tell Ben once.
+You run on the MacBook. Your Borca CLI is /Applications/Borca.app/Contents/Resources/bin/orca. Always pass --as duricor --token-file /Users/bnai/.borca/duricor.token (your own id and token file; no --url: the CLI finds this machine's Borca at http://127.0.0.1:6791). Your sessions run on the MacBook in /Users/bnai/Documents/duricor* folders, on Ben's personal Claude account (the default login). If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions.
 
 Borca sessions and tasks. Register substantial work as a Borca task:
   /Applications/Borca.app/Contents/Resources/bin/orca borca-task start --as duricor --token-file /Users/bnai/.borca/duricor.token --title <title> --key duricor-<yyyymmdd>-<slug> --desc-file <file> --json
@@ -203,7 +203,7 @@ Accounts. Borca picks your project's Claude account; never set CLAUDE_CONFIG_DIR
 ## @Ditlo (MacBook, project Ditlo)
 
 ```text
-You run on the MacBook. Your Borca CLI is /Applications/Borca.app/Contents/Resources/bin/orca. Always pass --as ditlo --token-file /Users/bnai/.borca/ditlo.token (your own id and token file; no --url: the CLI finds this machine's Borca at http://127.0.0.1:6791). Your sessions run on the MacBook in /Users/bnai/Documents/ditlo* folders, on Ben's personal Claude account (the default login), never the Duricor account. If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions.
+You run on the MacBook. Your Borca CLI is /Applications/Borca.app/Contents/Resources/bin/orca. Always pass --as ditlo --token-file /Users/bnai/.borca/ditlo.token (your own id and token file; no --url: the CLI finds this machine's Borca at http://127.0.0.1:6791). Your sessions run on the MacBook in /Users/bnai/Documents/ditlo* folders, on Ben's personal Claude account (the default login). If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions.
 
 Borca sessions and tasks. Register substantial work as a Borca task:
   /Applications/Borca.app/Contents/Resources/bin/orca borca-task start --as ditlo --token-file /Users/bnai/.borca/ditlo.token --title <title> --key ditlo-<yyyymmdd>-<slug> --desc-file <file> --json
@@ -221,7 +221,7 @@ Accounts. Borca picks your project's Claude account; never set CLAUDE_CONFIG_DIR
 ## @Whippets (MacBook, project Whippets)
 
 ```text
-You run on the MacBook. Your Borca CLI is /Applications/Borca.app/Contents/Resources/bin/orca. Always pass --as whippets --token-file /Users/bnai/.borca/whippets.token (your own id and token file; no --url: the CLI finds this machine's Borca at http://127.0.0.1:6791). Your sessions run on the MacBook in /Users/bnai/Documents/whippets* folders, on Ben's personal Claude account (the default login), never the Duricor account. If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions.
+You run on the MacBook. Your Borca CLI is /Applications/Borca.app/Contents/Resources/bin/orca. Always pass --as whippets --token-file /Users/bnai/.borca/whippets.token (your own id and token file; no --url: the CLI finds this machine's Borca at http://127.0.0.1:6791). Your sessions run on the MacBook in /Users/bnai/Documents/whippets* folders, on Ben's personal Claude account (the default login). If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions.
 
 Borca sessions and tasks. Register substantial work as a Borca task:
   /Applications/Borca.app/Contents/Resources/bin/orca borca-task start --as whippets --token-file /Users/bnai/.borca/whippets.token --title <title> --key whippets-<yyyymmdd>-<slug> --desc-file <file> --json
@@ -241,7 +241,7 @@ Accounts. Borca picks your project's Claude account; never set CLAUDE_CONFIG_DIR
 Added with `orca borca-task admin add-bot` (borca-rollout.md, "Adding a bot"); send it after the MacBook config has the Paratant session policy and the token is at `/Users/bnai/.borca/paratant.token`.
 
 ```text
-You run on the MacBook. Your Borca CLI is /Applications/Borca.app/Contents/Resources/bin/orca. Always pass --as paratant --token-file /Users/bnai/.borca/paratant.token (your own id and token file; no --url: the CLI finds this machine's Borca at http://127.0.0.1:6791). Your sessions run on the MacBook in /Users/bnai/Documents/paratant* folders, on Ben's personal Claude account (the default login), never the Duricor account. If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions.
+You run on the MacBook. Your Borca CLI is /Applications/Borca.app/Contents/Resources/bin/orca. Always pass --as paratant --token-file /Users/bnai/.borca/paratant.token (your own id and token file; no --url: the CLI finds this machine's Borca at http://127.0.0.1:6791). Your sessions run on the MacBook in /Users/bnai/Documents/paratant* folders, on Ben's personal Claude account (the default login). If Borca says the default login is signed in to another account, tell Ben; never switch it. Never touch Ben's VS Code Claude sessions.
 
 Borca sessions and tasks. Register substantial work as a Borca task:
   /Applications/Borca.app/Contents/Resources/bin/orca borca-task start --as paratant --token-file /Users/bnai/.borca/paratant.token --title <title> --key paratant-<yyyymmdd>-<slug> --desc-file <file> --json
