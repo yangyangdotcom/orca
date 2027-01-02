@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { FIXTURE_NOW, fixtureBots } from '#shared/task-stages/task-store/task-store.test-fixture'
+import { BUNDLED_BOT_AVATAR_IMAGES } from '#shared/task-stages/task-stages-bot-avatar-images'
 import { botAvatarColors } from '#shared/task-stages/task-stages-bot-avatar-core'
 import type { TaskStagesSnapshot } from '#shared/task-stages/task-stages-types'
 import { asPlainRecord } from '#shared/validation/plain-record'
@@ -221,6 +222,8 @@ async function addParatant(): Promise<Record<string, unknown>> {
     GROK_ID,
     '--initials',
     'PA',
+    '--avatar',
+    'paratant',
     '--store-dir',
     centralRoot
   ])
@@ -290,8 +293,8 @@ describe('a bot added with admin add-bot, with no code or bots config change', (
     const lane = section.lanes[0]!
     expect(lane).toMatchObject({ name: '@Paratant', state: 'idle' })
     expect(lane.current.map((c) => c.storeTask?.id)).toEqual(['PAR-1'])
-    expect(lane.avatar).toMatchObject({ initials: 'PA', mark: true, foreground: '#ffffff' })
-    expect(lane.avatar.image).toBeUndefined()
+    expect(lane.avatar).toMatchObject({ initials: 'PA', mark: false, foreground: '#ffffff' })
+    expect(lane.avatar.image).toBe(BUNDLED_BOT_AVATAR_IMAGES.paratant)
     // Its colour is no other lane's, in any project.
     const others = [...botAvatarColors(bots.bots.filter((b) => b.id !== 'paratant')).values()]
     expect(others).not.toContain(lane.avatar.background)
@@ -303,7 +306,11 @@ describe('a bot added with admin add-bot, with no code or bots config change', (
     expect(phone.lanes[0]).toMatchObject({
       id: 'paratant',
       name: '@Paratant',
-      avatar: { initials: 'PA', background: lane.avatar.background, mark: true }
+      avatar: {
+        initials: 'PA',
+        background: lane.avatar.background,
+        image: expect.stringMatching(/^\/bot-avatar\/paratant\.png\?v=/)
+      }
     })
     expect(phone.lanes[0]!.visible.current).toEqual(['store:PAR-1'])
   })
@@ -331,7 +338,8 @@ describe('a bot added with admin add-bot, with no code or bots config change', (
     )
     expect(mirrorSnapshot.bots!.projects.map((p) => p.id)).toContain('paratant')
     expect(mirrorSnapshot.bots!.bots.find((b) => b.id === 'paratant')?.avatar).toMatchObject({
-      initials: 'PA'
+      initials: 'PA',
+      image: 'paratant'
     })
 
     // The printed MacBook snippet, merged: Paratant starts its sessions in Borca there.

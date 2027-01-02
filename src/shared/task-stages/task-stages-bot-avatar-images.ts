@@ -6,6 +6,7 @@ import fanqie from '../../../resources/borca/bot-avatars/fanqie.png?inline'
 import jinbaolai from '../../../resources/borca/bot-avatars/jinbaolai.png?inline'
 import lele from '../../../resources/borca/bot-avatars/lele.png?inline'
 import mayou from '../../../resources/borca/bot-avatars/mayou.png?inline'
+import paratant from '../../../resources/borca/bot-avatars/paratant.png?inline'
 import vision from '../../../resources/borca/bot-avatars/vision.png?inline'
 import whippets from '../../../resources/borca/bot-avatars/whippets.png?inline'
 import xiaoyao from '../../../resources/borca/bot-avatars/xiaoyao.png?inline'
@@ -30,6 +31,7 @@ export const BUNDLED_BOT_AVATAR_IMAGES: Readonly<Record<string, string>> = {
   jinbaolai,
   lele,
   mayou,
+  paratant,
   vision,
   whippets,
   xiaoyao,

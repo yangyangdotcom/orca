@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, render, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { BUNDLED_BOT_AVATAR_IMAGES } from '../../../shared/task-stages/task-stages-bot-avatar-images'
 import { TaskStageBotsBoard } from './TaskStageBotsBoard'
 import { useTaskStagesStore } from './task-stages-store'
 import { NO_HIDDEN_CARDS } from './board-hide-finished-model'
@@ -42,7 +43,7 @@ describe('Bots view: a store-only project and bot (Paratant)', () => {
     expect(paratant.getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('shows the @Paratant lane with its PA initials badge and its tasks', () => {
+  it('shows the @Paratant lane with its real icon (PA initials as fallback) and its tasks', () => {
     const { container } = renderBoard('paratant')
     const lanes = [...container.querySelectorAll('[data-task-stages-bot-lane]')]
     expect(lanes.map((l) => l.getAttribute('data-task-stages-bot-lane'))).toEqual(['paratant'])
@@ -51,8 +52,10 @@ describe('Bots view: a store-only project and bot (Paratant)', () => {
     expect(lane.getAttribute('data-state')).toBe('working')
     const avatar = lane.querySelector('header [data-task-stages-bot-avatar]')!
     expect(avatar.getAttribute('data-task-stages-bot-avatar')).toBe('PA')
-    expect(avatar.hasAttribute('data-task-stages-bot-avatar-image')).toBe(false)
-    expect(avatar.textContent).toContain('PA')
+    expect(avatar.hasAttribute('data-task-stages-bot-avatar-image')).toBe(true)
+    expect(avatar.querySelector('img')!.getAttribute('src')).toBe(
+      BUNDLED_BOT_AVATAR_IMAGES.paratant
+    )
     const text = lane.textContent ?? ''
     for (const id of ['PAR-1', 'PAR-2', 'PAR-3']) {
       expect(text).toContain(id)

@@ -14,6 +14,7 @@ export const BUNDLED_BOT_AVATAR_NAMES: readonly string[] = [
   'jinbaolai',
   'lele',
   'mayou',
+  'paratant',
   'vision',
   'whippets',
   'xiaoyao',

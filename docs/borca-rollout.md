@@ -241,13 +241,15 @@ Borca never needs restarting for this: the store re-reads registries and loads n
 
 ### Paratant (MacBook, project Paratant)
 
-Ben's personal map-centric social app (iPhone and Android), Grok Bot `2b015486-52ab-4d43-9986-25b1920c76bc`. Bot and project id `paratant`, display name `@Paratant`, project `Paratant`, prefix `PAR`, runs on the MacBook on the personal Claude account (as Ditlo and Whippets), folders `/Users/bnai/Documents/paratant*`, badge **PA** on blue `#1d4ed8` (no seeded bot shows blue; no icon exists, none is invented). Paratant is **not** in the code's seeded bots (`DEFAULT_BOTS`): it comes from the store registry alone, which is the point.
+Ben's personal map-centric social app (iPhone and Android), Grok Bot `2b015486-52ab-4d43-9986-25b1920c76bc`. Bot and project id `paratant`, display name `@Paratant`, project `Paratant`, prefix `PAR`, runs on the MacBook on the personal Claude account (as Ditlo and Whippets), folders `/Users/bnai/Documents/paratant*`, real Grok Bot icon (orange blob, bundled as `paratant`, `--avatar paratant`), with the badge **PA** on blue `#1d4ed8` as fallback (no seeded bot shows blue). Paratant is **not** in the code's seeded bots (`DEFAULT_BOTS`): it comes from the store registry alone, which is the point.
 
 1. On DR4BFHS (Borca running, nothing to stop):
 
    ```sh
-   "C:/Users/User/AppData/Local/Programs/Orca/resources/bin/orca.cmd" borca-task admin add-bot --bot paratant --name "@Paratant" --project paratant --project-name Paratant --prefix PAR --machine macbook --account personal --roots "/Users/bnai/Documents/paratant*" --grokbot-id 2b015486-52ab-4d43-9986-25b1920c76bc --initials PA --color "#1d4ed8" --token-file /Users/bnai/.borca/paratant.token
+   "C:/Users/User/AppData/Local/Programs/Orca/resources/bin/orca.cmd" borca-task admin add-bot --bot paratant --name "@Paratant" --project paratant --project-name Paratant --prefix PAR --machine macbook --account personal --roots "/Users/bnai/Documents/paratant*" --grokbot-id 2b015486-52ab-4d43-9986-25b1920c76bc --initials PA --color "#1d4ed8" --avatar paratant --token-file /Users/bnai/.borca/paratant.token
    ```
+
+   `--avatar paratant` stores the bundled icon's name in the registry, so the icon shows on every machine whose Borca build includes `resources/borca/bot-avatars/paratant.png` (an older build falls back to the PA badge). Without `--avatar` the lane keeps the PA badge.
 
    It writes `%APPDATA%\borca\profiles\<profile>\borca-tasks\projects\paratant\registry.json` and `tokens\bots\paratant.token`, and prints the two snippets below (it reads the current satellites from the profile's `task-stages.json`).
 
@@ -283,7 +285,7 @@ Ben's personal map-centric social app (iPhone and Android), Grok Bot `2b015486-5
 4. Copy `tokens\bots\paratant.token` to `/Users/bnai/.borca/paratant.token` on the MacBook (`chmod 600`).
 5. Send @Paratant its rules block (below, and in [borca-rollout-bot-rules.md](borca-rollout-bot-rules.md)).
 
-No `bots` entry is needed on either machine: the Paratant button, the @Paratant lane and its PA badge come from the registry (and from the mirror on the MacBook). To list it in config anyway (for example before running `add-bot`), the equivalent is `"bots": { "projects": [{ "id": "paratant", "name": "Paratant", "prefix": "PAR" }], "list": [{ "id": "paratant", "name": "@Paratant", "project": "paratant", "spaces": ["macbook/paratant"], "herdrPrefix": "paratant", "grokBotId": "2b015486-52ab-4d43-9986-25b1920c76bc", "avatar": { "initials": "PA", "color": "#1d4ed8" } }] }`, then the store seeds the registry from it (and mints the token) on the next reload.
+No `bots` entry is needed on either machine: the Paratant button, the @Paratant lane and its icon come from the registry (and from the mirror on the MacBook). To list it in config anyway (for example before running `add-bot`), the equivalent is `"bots": { "projects": [{ "id": "paratant", "name": "Paratant", "prefix": "PAR" }], "list": [{ "id": "paratant", "name": "@Paratant", "project": "paratant", "spaces": ["macbook/paratant"], "herdrPrefix": "paratant", "grokBotId": "2b015486-52ab-4d43-9986-25b1920c76bc", "avatar": { "initials": "PA", "color": "#1d4ed8", "image": "paratant" } }] }`, then the store seeds the registry from it (and mints the token) on the next reload.
 
 Checked in tests: `borca-add-bot-board.test.ts` (this flow against a real central store and MacBook satellite, with fixture folders), `borca-session-accounts-launch.test.ts` (Paratant starts through Orca's real `createTerminal` on the MacBook block above, on the default login without `CLAUDE_CONFIG_DIR`, and is refused in Ditlo's folders and Ditlo in Paratant's).
 

@@ -223,7 +223,7 @@ export function paratantSnapshot(): TaskStagesSnapshot {
             name: '@Paratant',
             spaces: [{ machine: 'macbook', space: 'paratant' }],
             herdrPrefix: 'paratant',
-            avatar: { initials: 'PA', color: '#1d4ed8' },
+            avatar: { initials: 'PA', color: '#1d4ed8', image: 'paratant' },
             grokBotId: '2b015486-52ab-4d43-9986-25b1920c76bc'
           }
         ],

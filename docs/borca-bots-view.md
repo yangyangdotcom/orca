@@ -188,23 +188,24 @@ Seeded colours (used by the fallback badge; every seeded bot shows its icon):
 
 ### Bundled icons
 
-The icons of Ben's 13 work bots, cropped from his Grok Bot sidebar screenshots of 1 Jan 2027, live in `resources/borca/bot-avatars/` as 96x96 PNGs with a transparent background. Only work bots are included; Borca, Finance Planner, English Coach, Email, Knowledge Vault, Project Status, Claims and the grouped "+N" entries are not.
+The icons of Ben's 13 work bots, cropped from his Grok Bot sidebar screenshots of 1 Jan 2027, live in `resources/borca/bot-avatars/` as 96x96 PNGs with a transparent background. Paratant's icon (added 2 Jan 2027, cut from a phone screenshot) is a 14th file; that bot is not seeded, so it is named by `--avatar paratant` or `avatar.image`. Only work bots are included; Borca, Finance Planner, English Coach, Email, Knowledge Vault, Project Status, Claims and the grouped "+N" entries are not.
 
-| Bot               | Icon file (`avatar.image` name) |
-| ----------------- | ------------------------------- |
-| @zhy              | `zhy`                           |
-| @zhy Fanqie       | `fanqie`                        |
-| @zhy Xiaoyao      | `xiaoyao`                       |
-| @zhy Zhangxin     | `zhangxin`                      |
-| @zhy Mayou        | `mayou`                         |
-| @zhy Lele         | `lele`                          |
-| @jinbaolai        | `jinbaolai`                     |
-| @zhy Vision       | `vision`                        |
-| @Duricor          | `duricor`                       |
-| @Duricor WPT & 5G | `duricor-wpt-5g`                |
-| @Duricor EMC Tool | `duricor-emc-tool`              |
-| @Ditlo            | `ditlo`                         |
-| @Whippets         | `whippets`                      |
+| Bot               | Icon file (`avatar.image` name)                                                         |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| @zhy              | `zhy`                                                                                   |
+| @zhy Fanqie       | `fanqie`                                                                                |
+| @zhy Xiaoyao      | `xiaoyao`                                                                               |
+| @zhy Zhangxin     | `zhangxin`                                                                              |
+| @zhy Mayou        | `mayou`                                                                                 |
+| @zhy Lele         | `lele`                                                                                  |
+| @jinbaolai        | `jinbaolai`                                                                             |
+| @zhy Vision       | `vision`                                                                                |
+| @Duricor          | `duricor`                                                                               |
+| @Duricor WPT & 5G | `duricor-wpt-5g`                                                                        |
+| @Duricor EMC Tool | `duricor-emc-tool`                                                                      |
+| @Ditlo            | `ditlo`                                                                                 |
+| @Whippets         | `whippets`                                                                              |
+| @Paratant         | `paratant` (not seeded: named with `admin add-bot --avatar paratant` or `avatar.image`) |
 
 In Grok, @jinbaolai and @zhy Vision have the same icon (same shape and brown, pixel-identical in the screenshot), so their lanes look alike apart from the name.
 
