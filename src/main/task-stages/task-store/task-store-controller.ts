@@ -25,12 +25,17 @@ import type { SessionStorePort } from '../sessions/borca-session-types'
 import { CentralMachineApi } from '../remote/central-machine-api'
 import { RemoteLiveBoard } from '../remote/remote-live'
 import { startSatellite, type Satellite } from '../remote/satellite-controller'
+import { linkedPrUrls, PrStatusPoller } from './task-store-pr-poller'
+import { defaultGhRunner, type GhRunner } from './task-store-pr-status-gh'
+import type { StorePrStatusMap } from '#shared/task-stages/task-store/task-store-pr-status'
 
 /** Folder of the store inside Borca's profile unless taskStore.dir says otherwise. */
 export const TASK_STORE_DIR = 'borca-tasks'
 /** Written while the API listens, so the CLI finds the port without configuration. */
 export const TASK_STORE_API_FILE = 'api.json'
 const LOOPBACK = '127.0.0.1'
+/** PRs of tasks closed this recently keep their status on the board. */
+export const PR_STATUS_RECENT_MS = 7 * 24 * 3_600_000
 
 export type TaskStoreControllerDeps = {
   profileDir: string
@@ -49,6 +54,10 @@ export type TaskStoreControllerDeps = {
   onSatelliteSynced?: () => void
   /** Tests: the satellite's HTTP client. */
   fetch?: typeof fetch
+  /** Tests: runs gh for PR status (default: the gh on PATH). Only the central store uses it. */
+  ghRunner?: GhRunner
+  /** Tests: delay of the PR poller's first round. */
+  prFirstRoundMs?: number
 }
 
 export type TaskStoreSyncInput = {
@@ -67,6 +76,8 @@ type Running = {
   apiKey: string | null
   off: () => void
   machineApi: CentralMachineApi
+  /** PR status (taskStore.prStatus); null while it is off. */
+  pr: { poller: PrStatusPoller; key: string } | null
 }
 
 /**
@@ -128,7 +139,44 @@ export class TaskStoreController {
       return undefined
     }
     const data = this.running.store.boardData((id) => this.liveOf(id))
-    return this.satellites > 0 ? { ...data, machines: this.remoteLive.machines() } : data
+    const prStatus = this.prStatus()
+    return {
+      ...data,
+      ...(this.satellites > 0 ? { machines: this.remoteLive.machines() } : {}),
+      ...(prStatus ? { prStatus } : {})
+    }
+  }
+
+  /** Central store with PR status on: the statuses of the PRs linked right now; else null. */
+  prStatus(): StorePrStatusMap | null {
+    const running = this.running
+    if (!running?.pr) {
+      return null
+    }
+    const all = running.pr.poller.statuses()
+    const out: StorePrStatusMap = {}
+    for (const url of this.prUrls(running.store)) {
+      const status = all[url]
+      if (status) {
+        out[url] = status
+      }
+    }
+    return out
+  }
+
+  /** PRs of open tasks and of tasks closed in the last 7 days, in every readable project. */
+  private prUrls(store: TaskStore): string[] {
+    const since = (this.deps.now?.() ?? Date.now()) - PR_STATUS_RECENT_MS
+    const projects = store.mirrorOf(store.registries().map((r) => r.project.id))
+    return linkedPrUrls(
+      projects.flatMap((p) => p.file.tasks),
+      since
+    )
+  }
+
+  /** The PR poller while it runs (tests). */
+  get prPoller(): PrStatusPoller | null {
+    return this.running?.pr?.poller ?? null
   }
 
   /** The open store, for tests and the in-process CLI-free import path. */
@@ -203,9 +251,10 @@ export class TaskStoreController {
         machines: () => this.machineTokens,
         remoteLive: this.remoteLive,
         liveOf: (id) => this.liveOf(id),
+        prStatus: () => (this.running?.pr ? this.running.pr.poller.statuses() : null),
         ...(this.deps.now ? { now: this.deps.now } : {})
       })
-      this.running = { key, store, api: null, apiKey: null, off, machineApi }
+      this.running = { key, store, api: null, apiKey: null, off, machineApi, pr: null }
       this.deps.log(`task-store: open at ${root}`)
       this.deps.onChange()
     }
@@ -227,7 +276,43 @@ export class TaskStoreController {
     } catch (error) {
       this.logOnce(`task-store: machine tokens not readable: ${String(error)}`)
     }
+    this.syncPrStatus(running, config)
     await this.syncApi(running, config, root)
+  }
+
+  /** Starts, restarts (new interval) or stops the PR poller. Central or standalone store only. */
+  private syncPrStatus(running: Running, config: TaskStoreConfig): void {
+    const want = config.prStatus.enabled ? String(config.prStatus.intervalSeconds) : null
+    if (running.pr && running.pr.key === want) {
+      return
+    }
+    if (running.pr) {
+      running.pr.poller.stop()
+      running.pr = null
+      if (!want) {
+        this.deps.log('task-store: PR status off (taskStore.prStatus.enabled is false)')
+      }
+      this.deps.onChange()
+    }
+    if (!want) {
+      return
+    }
+    const poller = new PrStatusPoller({
+      dir: running.store.root,
+      urls: () => this.prUrls(running.store),
+      run: this.deps.ghRunner ?? defaultGhRunner,
+      onChange: () => {
+        if (this.running === running && running.pr?.poller === poller) {
+          this.deps.onChange()
+        }
+      },
+      log: this.deps.log,
+      intervalSeconds: config.prStatus.intervalSeconds,
+      ...(this.deps.now ? { now: this.deps.now } : {}),
+      ...(this.deps.prFirstRoundMs !== undefined ? { firstRoundMs: this.deps.prFirstRoundMs } : {})
+    })
+    running.pr = { poller, key: want }
+    void poller.start()
   }
 
   private apiHosts(config: TaskStoreConfig): {
@@ -302,6 +387,8 @@ export class TaskStoreController {
       return
     }
     running.off()
+    running.pr?.poller.stop()
+    running.pr = null
     if (running.api) {
       await running.api.close()
       await rm(join(running.store.root, TASK_STORE_API_FILE), {

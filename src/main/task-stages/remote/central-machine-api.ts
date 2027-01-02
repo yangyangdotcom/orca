@@ -12,6 +12,7 @@ import {
 } from '#shared/task-stages/task-store/task-store-types'
 import { parseCreateTaskInput } from '#shared/task-stages/task-store/task-store-input'
 import { isPlainRecord } from '#shared/validation/plain-record'
+import type { StorePrStatusMap } from '#shared/task-stages/task-store/task-store-pr-status'
 import type { TaskStore } from '../task-store/task-store'
 import {
   machineForToken,
@@ -24,7 +25,7 @@ import { parseReportedLive, type RemoteLiveBoard } from './remote-live'
  * Central side of the remote store (docs/borca-rollout.md, "Remote store"): the routes a
  * satellite Borca calls with its machine token, under /v1/machine/. The central store stays the
  * only writer and the only place task and session ids are made. A machine token:
- * - reads a mirror of the projects its machine serves (registry, tasks, live states);
+ * - reads a mirror of the projects its machine serves (registry, tasks, live states, PR status);
  * - reserves a session record for a bot it verified (X-Borca-As), always on its own machine;
  * - creates a task for Ben at its own desktop board (▶ Start session with a new title): in a
  *   project it serves, owned by a bot of that project, recorded as `admin@<its machine>`;
@@ -40,6 +41,8 @@ export type CentralMachineApiDeps = {
   remoteLive: RemoteLiveBoard
   /** Live state of any session as this host knows it (local tracker, then remote reports). */
   liveOf: (sessionId: string) => StoreSessionLive | null
+  /** PR status of the central store (null while it is off); the mirror carries its own PRs' part. */
+  prStatus?: () => StorePrStatusMap | null
   now?: () => number
 }
 
@@ -186,8 +189,16 @@ export class CentralMachineApi {
     if (path === '/v1/machine/mirror' && method === 'GET') {
       const projects = store.mirrorOf(scope.projects)
       const live: Record<string, StoreSessionLive> = {}
+      const statuses = this.deps.prStatus?.() ?? null
+      const prStatus: StorePrStatusMap = {}
       for (const { file } of projects) {
         for (const task of file.tasks) {
+          for (const pr of statuses ? task.prs : []) {
+            const status = statuses![pr.url]
+            if (status) {
+              prStatus[pr.url] = status
+            }
+          }
           for (const s of task.sessions ?? []) {
             const l =
               s.status === 'starting' || s.status === 'running' ? this.deps.liveOf(s.id) : null
@@ -199,7 +210,14 @@ export class CentralMachineApi {
       }
       return {
         status: 200,
-        body: { ok: true, machine: scope.machine, projects, live, at: this.now() }
+        body: {
+          ok: true,
+          machine: scope.machine,
+          projects,
+          live,
+          ...(statuses ? { prStatus } : {}),
+          at: this.now()
+        }
       }
     }
     const task = /^\/v1\/machine\/tasks\/([A-Za-z0-9][A-Za-z0-9-]{0,40})$/.exec(path)

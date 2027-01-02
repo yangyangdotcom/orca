@@ -15,15 +15,17 @@ In the active profile's `task-stages.json` (top-level `"enabled": true` is also 
 "taskStore": { "enabled": true }
 ```
 
-| Key                       | Default | Meaning                                                                                                                                                                        |
-| ------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `taskStore.enabled`       | `false` | Open the store and show its tasks on the boards.                                                                                                                               |
-| `taskStore.dir`           | `null`  | Absolute folder for the store. Default `<profile>/borca-tasks`. Relative paths are ignored.                                                                                    |
-| `taskStore.api.enabled`   | `true`  | Run the bots' task API while the store is on.                                                                                                                                  |
-| `taskStore.api.port`      | `6791`  | TCP port, 1024–65535. Separate from the phone board (6790).                                                                                                                    |
-| `taskStore.api.tailscale` | `false` | Also listen on this machine's Tailscale IPv4 (100.64.0.0/10), for bots on other machines. Loopback is always included.                                                         |
-| `taskStore.satellites`    | `{}`    | Central store: machine → `{ "projects": [...] }` whose satellite Borca may use this store (docs/borca-rollout.md).                                                             |
-| `taskStore.central`       | `null`  | Satellite: `{ "url", "tokenFile", "pollSeconds" }` of the central store; this Borca then keeps no store of its own. Present but invalid: nothing runs (docs/borca-rollout.md). |
+| Key                                  | Default | Meaning                                                                                                                                                                        |
+| ------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `taskStore.enabled`                  | `false` | Open the store and show its tasks on the boards.                                                                                                                               |
+| `taskStore.dir`                      | `null`  | Absolute folder for the store. Default `<profile>/borca-tasks`. Relative paths are ignored.                                                                                    |
+| `taskStore.api.enabled`              | `true`  | Run the bots' task API while the store is on.                                                                                                                                  |
+| `taskStore.api.port`                 | `6791`  | TCP port, 1024–65535. Separate from the phone board (6790).                                                                                                                    |
+| `taskStore.api.tailscale`            | `false` | Also listen on this machine's Tailscale IPv4 (100.64.0.0/10), for bots on other machines. Loopback is always included.                                                         |
+| `taskStore.satellites`               | `{}`    | Central store: machine → `{ "projects": [...] }` whose satellite Borca may use this store (docs/borca-rollout.md).                                                             |
+| `taskStore.central`                  | `null`  | Satellite: `{ "url", "tokenFile", "pollSeconds" }` of the central store; this Borca then keeps no store of its own. Present but invalid: nothing runs (docs/borca-rollout.md). |
+| `taskStore.prStatus.enabled`         | `true`  | Central store: ask this machine's `gh` for the status of the PRs linked on tasks (below, "PR status"). Ignored on a satellite.                                                 |
+| `taskStore.prStatus.intervalSeconds` | `150`   | Seconds between rounds, clamped to 60–3600; anything that is not a number gives 150.                                                                                           |
 
 Changes apply on the next config reload (within `pollSeconds`). Borca starts the store a few seconds after launch when `task-stages.json` mentions `"taskStore"`, even if the Workspace board is never opened. The log shows `task-store: open at …` and `task-store: task API listening on http://127.0.0.1:6791`.
 
@@ -37,6 +39,7 @@ Packaged Borca on Windows: `%APPDATA%\borca\profiles\<profile>\borca-tasks\`; ma
 borca-tasks/
   host.json                  schema version, last open time
   api.json                   {"url": "http://127.0.0.1:6791", "urls": [...], "pid": …} while the API listens
+  pr-status.json             last known PR status (central store; "PR status" below)
   tokens/
     admin.token              Ben: every project, accepted on 127.0.0.1 only
     bots/<bot id>.token      one per registered bot
@@ -308,7 +311,20 @@ With the store on, each project that has at least one task in the store (open or
 - With the store off, empty or unreadable, the lanes get exactly the Herdr-only cards as before.
 - Herdr tasks that Orca matched to one of its own worktrees are upstream worktree cards in the Stages view. Since Phase 3, when a store task links **all** Herdr tabs of such a card, the worktree card is removed from the Stages view and its tabs show on the store card (docs/borca-terminals-pilot.md, "Desktop buttons"). A worktree card that still holds another tab stays.
 
+**PR status**: a store card's PR links show the PR's state, for example `PR #11 · merged`, `PR #11 · open · CI failing` or `PR #12 · draft`, coloured by state (merged purple, open green, CI failing red, CI running amber, draft gray, closed muted red). The Overview's active cards (docs/borca-bots-view.md, "Overview"), the expanded desktop card and the phone show them; each chip links to the PR. Without a status the chip shows just `#11`, and hovering it says why: not a GitHub pull request link, gh not installed or not logged in on the central store machine, gh cannot see the repo, not known yet, or a passing error (retried). See "PR status" below.
+
 **Phone Bots view**: the same cards (id, title, stage, bot lane, linked tabs with live state, needs-you question) and a History list per project with the same search, fetched read-only from `GET /api/history?project=<id>&q=<text>`. The phone board stays read-only: it has no write route, and the task API is a separate listener.
+
+## PR status
+
+The central (or standalone) store asks the `gh` CLI of its own machine about the PRs linked on tasks. Satellites never run gh: they get the statuses in their mirror (docs/borca-rollout.md).
+
+- **What:** every PR of an open task, and of a task closed in the last 7 days, in every readable project. Only `https://github.com/<owner>/<repo>/pull/<n>` links are asked about; other links show `#n` with "not a GitHub pull request link" and never run gh.
+- **How:** `gh pr view <url> --json number,state,isDraft,mergedAt,reviewDecision,statusCheckRollup`, without a shell, with gh as it is installed and logged in (Borca reads, stores and passes no GitHub token and changes nothing in gh's config), read-only, 20 s timeout, at most 3 at a time. Every 150 s by default (`taskStore.prStatus.intervalSeconds`); the first round runs 10 s after the store opens. Rounds never overlap.
+- **Read as:** state merged, closed, draft or open; CI from the checks and commit statuses: failing (any failure, timeout, cancel, action required), else running (anything not finished), else passing, or none; review approved, changes requested, review required.
+- **Errors and backoff:** a PR gh cannot see (404/403) shows "gh cannot see this repo"; a timeout or other failure keeps the last known status (or shows "will retry"). A PR that failed is asked again after 2, 4, 8 … rounds, at most every 30 min; a success resets it. gh not installed or not logged in stops every call on that machine: one probe is tried with the same backoff until gh answers again. The log says so once (`task-store: PR status off: gh is not installed …`, `… PR status on again: gh answers`), never per poll.
+- **Cache:** `pr-status.json` in the store folder (`{schemaVersion, savedAt, statuses}`, mode 0600), written only when a status changes and read at start, so the board shows the last known status right after a restart. Statuses of PRs no longer linked are dropped. Delete it any time.
+- **Off:** `"prStatus": { "enabled": false }` inside `taskStore`: no gh call, and the boards show `#n` chips as before.
 
 ## Linear import (read-only)
 
@@ -403,7 +419,8 @@ Cutover order per project (spec 5.2): dry run → review unassigned → pause th
 Borca-only:
 
 - `src/shared/task-stages/task-store/`: `task-store-types.ts` (schema, error codes, limits), `task-store-registry.ts` (ids, prefixes, registries), `task-store-input.ts` (request validation), `task-store-mutations.ts` and `task-store-links.ts` (pure changes and scopes), `task-store-linear-export.ts` (export file parsing), `task-store-bot-aliases.ts` (game names), `task-store-linear-import.ts` (plan, dry run, apply), `task-store-board.ts` (board data, tab matching, history search).
-- `src/main/task-stages/task-store/`: `task-store.ts` (the store), `task-store-files.ts` (atomic writes, event log, backups), `task-store-tokens.ts`, `task-store-api-server.ts`, `task-store-controller.ts` (follows config), `task-store-config.ts`, `task-store-sync.ts`.
+- `src/main/task-stages/task-store/`: `task-store.ts` (the store), `task-store-files.ts` (atomic writes, event log, backups), `task-store-tokens.ts`, `task-store-api-server.ts`, `task-store-controller.ts` (follows config), `task-store-config.ts`, `task-store-sync.ts`, `task-store-pr-poller.ts` (PR status rounds, backoff, cache) and `task-store-pr-status-gh.ts` (runs and reads gh).
+- PR status types, chip labels and validators: `src/shared/task-stages/task-store/task-store-pr-status.ts`; the mirror carries it (`central-machine-api.ts`, `central-link.ts`).
 - `src/cli/borca-tasks/`: `borca-task-cli.ts`, `borca-task-client.ts`, `borca-task-format.ts`, `borca-task-offline-import.ts`, `borca-admin-add-bot.ts` (`admin add-bot`).
 - `src/shared/task-stages/task-store/task-store-roster.ts`: store-only projects and bots joining the board's bots; `TaskStore.refreshRegistries` in `task-store.ts` (registry changes without a restart).
 - Board: `src/renderer/src/task-stages/` (`store-board-cards.ts` incl. `stagesViewCards`, `use-herdr-lane-cards.tsx` + `StageLaneCardList.tsx` for the Stages view, `BotTaskRow.tsx`, the `TaskStageLaneCards` fixtures, `TaskStageBotsBoard.tsx` with the Live | History switch, `BorcaTaskHistory.tsx`, `BorcaTaskCardInfo.tsx`, store details in `HerdrTaskCard.tsx`, `storeTask`/`laneBot` on `task-stage-card-model.ts`, the `zhyTaskStore*` fixtures) and `src/main/task-stages/web-board/` (`web-board-store.ts`, `web-board-client-history.ts`, `/api/history` in `web-board-server.ts`, store cards in `web-board-model.ts` and `web-board-client.ts`).

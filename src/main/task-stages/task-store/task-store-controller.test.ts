@@ -11,6 +11,15 @@ import {
   type TaskStoreConfig
 } from './task-store-config'
 import { taskStoreSyncInput } from './task-store-sync'
+import {
+  parseCloseTaskInput,
+  parseCreateTaskInput,
+  parseUpdateTaskInput
+} from '#shared/task-stages/task-store/task-store-input'
+import type { StoreIdentity } from '#shared/task-stages/task-store/task-store-types'
+import { machineTokenPath } from './task-store-tokens'
+import { PR_STATUS_FILE } from './task-store-pr-poller'
+import type { GhRunner } from './task-store-pr-status-gh'
 
 let profileDir: string
 let controller: TaskStoreController
@@ -69,8 +78,24 @@ describe('task store config', () => {
       api: { enabled: true, port: 6791, tailscale: false },
       satellites: {},
       central: null,
-      centralError: null
+      centralError: null,
+      prStatus: { enabled: true, intervalSeconds: 150 }
     })
+  })
+
+  it('reads taskStore.prStatus: on by default, interval clamped to 60–3600, invalid → 150', () => {
+    const pr = (prStatus: unknown) => normalizeTaskStoreConfig({ enabled: true, prStatus }).prStatus
+    expect(pr(undefined)).toEqual({ enabled: true, intervalSeconds: 150 })
+    expect(pr({ enabled: false })).toEqual({ enabled: false, intervalSeconds: 150 })
+    expect(pr({ enabled: 'no' })).toEqual({ enabled: true, intervalSeconds: 150 })
+    expect(pr({ intervalSeconds: 300 }).intervalSeconds).toBe(300)
+    expect(pr({ intervalSeconds: 10 }).intervalSeconds).toBe(60)
+    expect(pr({ intervalSeconds: 99_999 }).intervalSeconds).toBe(3600)
+    expect(pr({ intervalSeconds: 90.6 }).intervalSeconds).toBe(91)
+    for (const bad of ['300', null, Number.NaN, Number.POSITIVE_INFINITY, {}]) {
+      expect(pr({ intervalSeconds: bad }).intervalSeconds).toBe(150)
+    }
+    expect(pr('on')).toEqual({ enabled: true, intervalSeconds: 150 })
   })
 
   it('reads satellites (central) and central (satellite); bad entries are dropped', () => {
@@ -287,5 +312,191 @@ describe('TaskStoreController', () => {
       /Tailscale listener skipped/
     )
     await c.stop()
+  })
+})
+
+describe('PR status', () => {
+  const ADMIN: StoreIdentity = { kind: 'admin' }
+  const OPEN_PR = 'https://github.com/org/app/pull/1'
+  const RECENT_PR = 'https://github.com/org/app/pull/2'
+  const OLD_PR = 'https://github.com/org/app/pull/3'
+  const DITLO_PR = 'https://github.com/org/ditlo/pull/4'
+  const DAY = 24 * 3_600_000
+  let clock: number
+  let ghCalls: string[]
+  const gh: GhRunner = async (args) => {
+    ghCalls.push(args[2]!)
+    return {
+      ok: true,
+      stdout: JSON.stringify({
+        number: Number(args[2]!.split('/').pop()),
+        state: 'MERGED',
+        isDraft: false,
+        mergedAt: '2027-01-02T11:07:27Z',
+        reviewDecision: '',
+        statusCheckRollup: []
+      })
+    }
+  }
+  const controllers: TaskStoreController[] = []
+  const make = (over: Partial<ConstructorParameters<typeof TaskStoreController>[0]> = {}) => {
+    const c = new TaskStoreController({
+      profileDir,
+      log: () => {},
+      onChange: () => (changes += 1),
+      interfaces: () => ({}),
+      now: () => clock,
+      ghRunner: gh,
+      // Rounds are driven by the test.
+      prFirstRoundMs: 3_600_000,
+      ...over
+    })
+    controllers.push(c)
+    return c
+  }
+  const task = async (c: TaskStoreController, key: string, pr: string, project = 'zhy') => {
+    const owner = project === 'zhy' ? 'mayou' : project
+    const created = await c.store!.create(
+      ADMIN,
+      parseCreateTaskInput({ key, title: key, project, ownerBot: owner })
+    )
+    await c.store!.update(ADMIN, created.task.id, parseUpdateTaskInput({ addPrs: [pr] }))
+    return created.task.id
+  }
+
+  beforeEach(() => {
+    clock = FIXTURE_NOW
+    ghCalls = []
+  })
+  afterEach(async () => {
+    for (const c of controllers.splice(0)) {
+      await c.stop()
+    }
+  })
+
+  it("central: polls open and recently closed tasks' PRs and the board carries their status", async () => {
+    const c = make()
+    await c.sync({ config: on(), bots: fixtureBots(), importOptions: () => ({}) })
+    clock = FIXTURE_NOW - 10 * DAY
+    const old = await task(c, 'old', OLD_PR)
+    await c.store!.close(ADMIN, old, parseCloseTaskInput({}, 'done'))
+    clock = FIXTURE_NOW - 2 * DAY
+    const recent = await task(c, 'recent', RECENT_PR)
+    await c.store!.close(ADMIN, recent, parseCloseTaskInput({}, 'done'))
+    clock = FIXTURE_NOW
+    const open = await task(c, 'open', OPEN_PR)
+    await task(c, 'again', OPEN_PR)
+
+    expect(c.prPoller).not.toBeNull()
+    expect(c.boardData()!.prStatus).toEqual({})
+    const before = changes
+    await c.prPoller!.round()
+    expect(ghCalls.sort()).toEqual([OPEN_PR, RECENT_PR])
+    expect(changes).toBeGreaterThan(before)
+    const board = c.boardData()!
+    expect(Object.keys(board.prStatus!).sort()).toEqual([OPEN_PR, RECENT_PR])
+    expect(board.prStatus![OPEN_PR]).toMatchObject({ ok: true, state: 'merged', number: 1 })
+    const root = join(profileDir, TASK_STORE_DIR)
+    const cache = JSON.parse(await readFile(join(root, PR_STATUS_FILE), 'utf8'))
+    expect(Object.keys(cache.statuses).sort()).toEqual([OPEN_PR, RECENT_PR])
+
+    // Unlinked from both tasks: gone from the board at once, before the next round.
+    for (const id of [open, 'ZHY-4']) {
+      await c.store!.update(ADMIN, id, parseUpdateTaskInput({ removePrs: [OPEN_PR] }))
+    }
+    expect(Object.keys(c.boardData()!.prStatus!)).toEqual([RECENT_PR])
+
+    // A restart shows the cached status before gh is asked again.
+    await c.sync(null)
+    expect(c.prPoller).toBeNull()
+    ghCalls = []
+    const again = make()
+    await again.sync({ config: on(), bots: fixtureBots(), importOptions: () => ({}) })
+    await vi.waitFor(() => expect(again.boardData()!.prStatus![RECENT_PR]).toBeDefined())
+    expect(ghCalls).toEqual([])
+  })
+
+  it('off: no poller, no prStatus on the board, gh never run; interval changes restart it', async () => {
+    const c = make()
+    const config = (enabled: boolean, intervalSeconds = 150) =>
+      c.sync({
+        config: on({ prStatus: { enabled, intervalSeconds } }),
+        bots: fixtureBots(),
+        importOptions: () => ({})
+      })
+    await config(false)
+    await task(c, 'open', OPEN_PR)
+    expect(c.prPoller).toBeNull()
+    expect(c.boardData()).not.toHaveProperty('prStatus')
+    await config(true)
+    const first = c.prPoller
+    expect(first).not.toBeNull()
+    await config(true)
+    expect(c.prPoller).toBe(first)
+    await config(true, 600)
+    expect(c.prPoller).not.toBe(first)
+    await config(false)
+    expect(c.prPoller).toBeNull()
+    expect(c.boardData()).not.toHaveProperty('prStatus')
+    // A stopped poller's round does nothing.
+    await first!.round()
+    expect(ghCalls).toEqual([])
+  })
+
+  it("a satellite never polls; its board and mirror carry the central store's PRs in its scope", async () => {
+    const central = make()
+    await central.sync({
+      config: on({ satellites: { macbook: { projects: ['ditlo'] } } }),
+      bots: fixtureBots(),
+      importOptions: () => ({})
+    })
+    await task(central, 'zhy-open', OPEN_PR)
+    await task(central, 'ditlo-open', DITLO_PR, 'ditlo')
+    await central.prPoller!.round()
+    expect(Object.keys(central.boardData()!.prStatus!).sort()).toEqual([OPEN_PR, DITLO_PR])
+
+    const root = join(profileDir, TASK_STORE_DIR)
+    const api = JSON.parse(await readFile(join(root, TASK_STORE_API_FILE), 'utf8'))
+    const satCalls: string[] = []
+    const satDir = join(profileDir, 'macbook-borca')
+    const satellite = make({
+      profileDir: join(profileDir, 'macbook'),
+      ghRunner: async (args) => {
+        satCalls.push(args.join(' '))
+        return { ok: false, kind: 'missing', code: null, stderr: '' }
+      },
+      prFirstRoundMs: 0
+    })
+    await satellite.sync({
+      config: on({
+        dir: satDir,
+        central: { url: api.url, tokenFile: machineTokenPath(root, 'macbook'), pollSeconds: 0 }
+      }),
+      bots: fixtureBots(),
+      importOptions: () => ({}),
+      machine: 'macbook'
+    })
+    expect(await satellite.centralLink!.refresh()).toBe(true)
+    expect(satellite.prPoller).toBeNull()
+    const board = satellite.boardData()!
+    expect(board.projects.map((p) => p.project)).toEqual(['ditlo'])
+    expect(Object.keys(board.prStatus!)).toEqual([DITLO_PR])
+    expect(board.prStatus![DITLO_PR]).toMatchObject({ ok: true, state: 'merged', number: 4 })
+    const saved = JSON.parse(await readFile(join(satDir, 'central-mirror.json'), 'utf8'))
+    expect(Object.keys(saved.mirror.prStatus)).toEqual([DITLO_PR])
+    await new Promise((r) => setTimeout(r, 0))
+    expect(satCalls).toEqual([])
+
+    // The central store with PR status off sends none; the satellite's board then has none.
+    await central.sync({
+      config: on({
+        satellites: { macbook: { projects: ['ditlo'] } },
+        prStatus: { enabled: false, intervalSeconds: 150 }
+      }),
+      bots: fixtureBots(),
+      importOptions: () => ({})
+    })
+    expect(await satellite.centralLink!.refresh()).toBe(true)
+    expect(satellite.boardData()).not.toHaveProperty('prStatus')
   })
 })

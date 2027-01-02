@@ -18,6 +18,10 @@ import {
   type StoreTask
 } from '#shared/task-stages/task-store/task-store-types'
 import { asPlainRecord } from '#shared/validation/plain-record'
+import {
+  parseStorePrStatusMap,
+  type StorePrStatusMap
+} from '#shared/task-stages/task-store/task-store-pr-status'
 import { readJsonFile, writeJsonAtomic } from '../task-store/task-store-files'
 import { tokenDigest } from '../task-store/task-store-tokens'
 import { CentralUnreachable, centralError, type CentralClient } from './central-client'
@@ -49,6 +53,8 @@ export type Mirror = {
   machine: string
   projects: MirrorProject[]
   live: Record<string, StoreSessionLive>
+  /** The central store's PR status for these projects' PRs; {} from older central stores. */
+  prStatus: StorePrStatusMap
   at: number
 }
 
@@ -77,7 +83,8 @@ export type CentralLinkDeps = {
   now?: () => number
 }
 
-function parseMirror(value: unknown): Mirror | null {
+/** A mirror from the central store or the saved central-mirror.json; null when unreadable. */
+export function parseMirror(value: unknown): Mirror | null {
   const raw = asPlainRecord(value)
   if (!raw || !Array.isArray(raw.projects) || typeof raw.machine !== 'string') {
     return null
@@ -100,7 +107,13 @@ function parseMirror(value: unknown): Mirror | null {
       live[id.toUpperCase()] = parsed ?? { ...(l as StoreSessionLive) }
     }
   }
-  return { machine: raw.machine, projects, live, at: typeof raw.at === 'number' ? raw.at : 0 }
+  return {
+    machine: raw.machine,
+    projects,
+    live,
+    prStatus: parseStorePrStatusMap(raw.prStatus),
+    at: typeof raw.at === 'number' ? raw.at : 0
+  }
 }
 
 function applyPatch(tasks: Map<string, StoreTask>, change: PendingChange): void {
@@ -411,8 +424,10 @@ export class CentralLink {
           ]
         : []
     })
+    const prStatus = this.mirror?.prStatus ?? {}
     return {
       projects,
+      ...(Object.keys(prStatus).length > 0 ? { prStatus } : {}),
       mirror: {
         central: this.centralUrl,
         machine: this.machine,

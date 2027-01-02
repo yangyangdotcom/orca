@@ -32,6 +32,16 @@ export type TaskStoreCentral = {
   pollSeconds: number
 }
 
+/**
+ * Status of the PRs linked on tasks, read-only through this machine's own gh (central store only;
+ * docs/borca-task-store.md, "PR status"). On by default.
+ */
+export type TaskStorePrStatusConfig = {
+  enabled: boolean
+  /** Seconds between rounds, 60–3600 (default 150). */
+  intervalSeconds: number
+}
+
 export type TaskStoreConfig = {
   enabled: boolean
   /** Absolute folder for the store; null = <profile>/borca-tasks. */
@@ -47,9 +57,11 @@ export type TaskStoreConfig = {
    * store by mistake would hand out ids the real central store never sees.
    */
   centralError: string | null
+  prStatus: TaskStorePrStatusConfig
 }
 
 export const DEFAULT_TASK_STORE_API_PORT = 6791
+export const DEFAULT_PR_STATUS_INTERVAL_SECONDS = 150
 
 export const DEFAULT_TASK_STORE_CONFIG: TaskStoreConfig = {
   enabled: false,
@@ -57,7 +69,8 @@ export const DEFAULT_TASK_STORE_CONFIG: TaskStoreConfig = {
   api: { enabled: true, port: DEFAULT_TASK_STORE_API_PORT, tailscale: false },
   satellites: {},
   central: null,
-  centralError: null
+  centralError: null,
+  prStatus: { enabled: true, intervalSeconds: DEFAULT_PR_STATUS_INTERVAL_SECONDS }
 }
 
 const MACHINE = /^[a-z0-9][a-z0-9_.-]{0,63}$/
@@ -123,6 +136,19 @@ function parseCentral(value: unknown): ParsedCentral {
   }
 }
 
+/** A number outside 60–3600 is clamped; anything that is not a number gives the default. */
+function parsePrStatus(value: unknown): TaskStorePrStatusConfig {
+  const raw = record(value)
+  const seconds = raw.intervalSeconds
+  return {
+    enabled: raw.enabled !== false,
+    intervalSeconds:
+      typeof seconds === 'number' && Number.isFinite(seconds)
+        ? Math.min(3600, Math.max(60, Math.round(seconds)))
+        : DEFAULT_PR_STATUS_INTERVAL_SECONDS
+  }
+}
+
 function record(value: unknown): Record<string, unknown> {
   return asPlainRecord(value) ?? {}
 }
@@ -146,6 +172,7 @@ export function normalizeTaskStoreConfig(value: unknown): TaskStoreConfig {
     },
     satellites: parseSatellites(raw.satellites),
     central: central.central,
-    centralError: central.error
+    centralError: central.error,
+    prStatus: parsePrStatus(raw.prStatus)
   }
 }

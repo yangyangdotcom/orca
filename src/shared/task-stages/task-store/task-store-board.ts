@@ -14,6 +14,7 @@ import type {
 } from './task-store-types'
 import type { BorcaSessionLiveState } from '../sessions/borca-session-gate'
 import type { BorcaStartBoard } from '../sessions/borca-desktop-start'
+import type { StorePrStatusMap } from './task-store-pr-status'
 
 /**
  * What the boards show from the task store (docs/borca-task-store.md, "Board"). Main builds a
@@ -197,6 +198,12 @@ export type StoreBoardData = {
    * the "▶ Start session" button (borca-desktop-start.ts). Machine names and models only.
    */
   sessionStart?: BorcaStartBoard
+  /**
+   * Status of the PRs linked on store tasks, keyed by PR URL (task-store-pr-status.ts). Fetched
+   * only by the central store (read-only, its own gh CLI) and carried to satellites in the mirror.
+   * Absent while PR status is off, and on boards and mirrors made before it existed.
+   */
+  prStatus?: StorePrStatusMap
 }
 
 const clip = (value: string | null | undefined, max: number): string | null =>
