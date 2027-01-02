@@ -6,6 +6,7 @@ import {
   hasLiveProgress
 } from '../../../shared/task-stages/task-stages-live-progress'
 import type { ChecklistStep, HerdrTabSummary } from '../../../shared/task-stages/task-stages-types'
+import { liveStateWord } from '../../../shared/task-stages/sessions/borca-session-tabs'
 import { useSecondClock } from './use-second-clock'
 
 /**
@@ -29,13 +30,14 @@ export function HerdrCardLiveLine({
     return null
   }
   const stats: { key: string; text: string; title?: string }[] = []
+  const state = liveStateWord(tabs, progress)
   if (progress.since !== null) {
     stats.push({
       key: 'data-task-stages-live-elapsed',
-      text: `${progress.state ?? ''} ${formatElapsed(now - progress.since)}`.trim(),
+      text: `${state ?? ''} ${formatElapsed(now - progress.since)}`.trim(),
       title: t('taskStages.live.sinceHint', '{{tab}} has been {{state}} this long', {
         tab: progress.tab ?? '',
-        state: progress.state ?? ''
+        state: state ?? ''
       })
     })
   }

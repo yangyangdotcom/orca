@@ -246,6 +246,8 @@ describe('phone board with the task store', () => {
       })
     ])
     expect(card.attention).toBe(true)
+    // The phone card carries the same flag as the desktop card: its badge reads "Trust folder?".
+    expect(card.flag).toEqual({ kind: 'permission', trust: true })
     expect(card.activity).toBe('Trust prompt: Ben answers it')
     // Sessions are not readable terminals on the phone (no /api/tab for them).
     expect([...webBoardTerminals(view)].some((t) => t.includes('ZHY-7'))).toBe(false)

@@ -80,8 +80,8 @@ export function trustSnapshot(): TaskStagesSnapshot {
     taskStore: {
       projects: [{ ...zhy, open }, ...snapshot.taskStore!.projects.slice(1)],
       machines: [
-        { machine: 'mac-mini', lastSeenAt: now - 3_000, sessions: 1 },
-        { machine: 'macbook', lastSeenAt: now - 41 * 60_000, sessions: 0 }
+        { machine: 'mac-mini', lastSeenAt: now - 3_000, sessions: 1, online: true },
+        { machine: 'macbook', lastSeenAt: now - 41 * 60_000, sessions: 0, online: false }
       ]
     }
   }
@@ -106,6 +106,85 @@ export function mirrorSnapshot(stale: boolean): TaskStagesSnapshot {
           : null,
         pending: stale ? 1 : 0
       }
+    }
+  }
+}
+
+function ditloTask(id: string, title: string, over: Partial<StoreBoardTask> = {}): StoreBoardTask {
+  return {
+    id,
+    project: 'ditlo',
+    ownerBot: 'ditlo',
+    unassigned: false,
+    title,
+    description: '',
+    state: 'open',
+    stage: 'plan',
+    pinned: false,
+    needsYou: null,
+    notesCount: 0,
+    lastNote: null,
+    prs: [],
+    aliases: [],
+    links: [],
+    createdAt: now - 3 * 86_400_000,
+    updatedAt: now - 3 * 86_400_000,
+    closedAt: null,
+    closingSummary: null,
+    revision: 1,
+    importedFrom: id,
+    ...over
+  }
+}
+
+/**
+ * The 2 Jan 2027 rollout case as the central (DR4BFHS) board shows it since borca.14: the MacBook
+ * satellite runs DIT-56-s1 for @ditlo and Claude waits on its folder-trust prompt. Older Ditlo
+ * tasks have no session. Made-up titles apart from the smoke task's.
+ */
+export function ditloTrustSnapshot(): TaskStagesSnapshot {
+  const base = sessionsSnapshot()
+  const open: StoreBoardTask[] = [
+    ditloTask('DIT-3', 'Import your data'),
+    ditloTask('DIT-4', 'Set up your teams'),
+    ditloTask('DIT-29', 'Add .env.example files'),
+    ditloTask('DIT-44', 'First-week re-engagement nudge', { stage: 'build' }),
+    ditloTask('DIT-56', 'ditlo-borca13-smoke', {
+      importedFrom: null,
+      createdAt: now - 95_000,
+      updatedAt: now - 94_000,
+      revision: 3,
+      sessions: [
+        session({
+          id: 'DIT-56-s1',
+          title: 'DIT-56-ditlo-smoke-client',
+          machine: 'macbook',
+          bot: 'ditlo',
+          startedAt: now - 94_000,
+          live: { state: 'trust', activity: null, stateSince: now - 90_000, lastMessage: null }
+        })
+      ]
+    })
+  ]
+  return {
+    ...base,
+    taskStore: {
+      projects: [
+        ...base.taskStore!.projects.filter((p) => p.project !== 'ditlo'),
+        {
+          project: 'ditlo',
+          name: 'Ditlo',
+          status: 'ok',
+          leadBot: 'ditlo',
+          bots: ['ditlo'],
+          open,
+          history: []
+        }
+      ],
+      machines: [
+        { machine: 'mac-mini', lastSeenAt: now - 2_000, sessions: 0, online: true },
+        { machine: 'macbook', lastSeenAt: now - 3_000, sessions: 1, online: true }
+      ]
     }
   }
 }

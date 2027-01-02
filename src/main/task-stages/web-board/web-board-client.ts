@@ -54,7 +54,7 @@ const CLIENT_IIFE = String.raw`(function (BOT_MARK) {
   function serverNow() { return Date.now() + state.offset; }
   function flagText(flag) {
     if (!flag) { return null; }
-    if (flag.kind === 'permission') { return 'Needs permission'; }
+    if (flag.kind === 'permission') { return flag.trust ? 'Trust folder?' : 'Needs permission'; }
     if (flag.kind === 'stalled') { return 'Stalled ' + (flag.minutes || 0) + 'm'; }
     if (flag.kind === 'offline') { return 'Offline'; }
     return null;

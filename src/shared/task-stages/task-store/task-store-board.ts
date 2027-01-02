@@ -158,7 +158,17 @@ export type StoreMirrorInfo = {
 }
 
 /** The central store: when each satellite machine last reported (docs/borca-rollout.md). */
-export type StoreMachineSeen = { machine: string; lastSeenAt: number; sessions: number }
+export type StoreMachineSeen = {
+  machine: string
+  lastSeenAt: number
+  /** Open sessions of that machine in its last report. */
+  sessions: number
+  /**
+   * Reported within the last 30 s when the central store built this data. Optional for boards
+   * built before borca.14; the desktop then compares lastSeenAt with the snapshot time.
+   */
+  online?: boolean
+}
 
 export type StoreBoardData = {
   projects: StoreBoardProject[]

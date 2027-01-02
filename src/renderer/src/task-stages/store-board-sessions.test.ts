@@ -160,6 +160,41 @@ describe('Borca session rows on a store card', () => {
     }
   })
 
+  it('flags a session on the folder-trust prompt as "Trust folder?", unless another one needs permission', () => {
+    const trust: StoreSessionLive = {
+      state: 'trust',
+      activity: null,
+      stateSince: FIXTURE_NOW,
+      lastMessage: null
+    }
+    const alone = storeBoardCards({
+      cards: [],
+      store: storeOf([task({ sessions: [session()] })], { 'ZHY-241-s1': trust }),
+      bots
+    }).cards[0]!
+    expect(alone.flag).toEqual({ kind: 'permission', trust: true })
+    expect(alone.tabs[0]).toMatchObject({ state: 'permission', borca: { state: 'trust' } })
+    const mixed = storeBoardCards({
+      cards: [],
+      store: storeOf([task({ sessions: [session(), session({ id: 'ZHY-241-s2', key: 'k2' })] })], {
+        'ZHY-241-s1': trust,
+        'ZHY-241-s2': { ...trust, state: 'permission' }
+      }),
+      bots
+    }).cards[0]!
+    expect(mixed.flag).toEqual({ kind: 'permission' })
+    // A working session next to the trust prompt does not change the flag.
+    const withWorking = storeBoardCards({
+      cards: [],
+      store: storeOf([task({ sessions: [session(), session({ id: 'ZHY-241-s2', key: 'k2' })] })], {
+        'ZHY-241-s1': trust,
+        'ZHY-241-s2': { ...trust, state: 'working' }
+      }),
+      bots
+    }).cards[0]!
+    expect(withWorking.flag).toEqual({ kind: 'permission', trust: true })
+  })
+
   it('shows a session the runtime has not seen yet as unknown (never idle)', () => {
     const card = storeBoardCards({
       cards: [],

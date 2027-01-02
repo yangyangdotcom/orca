@@ -12,7 +12,7 @@ import {
 import { storeBoardCards } from './store-board-cards'
 import { HerdrTaskCard } from './HerdrTaskCard'
 import { BorcaNewTaskButton } from './BorcaTaskActions'
-import { mirrorSnapshot, trustSnapshot } from './bots-board-remote-fixtures'
+import { ditloTrustSnapshot, mirrorSnapshot, trustSnapshot } from './bots-board-remote-fixtures'
 
 const BORCA_OUTPUT = [
   '⏺ Update(src/brade/results.ts)',
@@ -186,6 +186,27 @@ export const centralTrustAndMachines = defineFixture({
   setup: seedRemote(trustSnapshot),
   render: () => (
     <div className="bg-background p-3" style={{ height: 640 }}>
+      <TaskStageBotsBoard />
+    </div>
+  )
+})
+
+/**
+ * The 2 Jan rollout case (docs/borca-rollout.md): DIT-56-s1 on the MacBook waits on the trust
+ * prompt. The macbook pill counts it, the @Ditlo lane needs Ben and the card is on top.
+ */
+export const centralDitloSatelliteTrust = defineFixture({
+  width: 1100,
+  setup: () => {
+    seed('ditlo', 'sessions')()
+    Reflect.set(window.api, 'taskStages', {
+      ...(Reflect.get(window.api, 'taskStages') as object),
+      snapshot: async () => ditloTrustSnapshot()
+    })
+    useTaskStagesStore.setState({ snapshot: ditloTrustSnapshot() })
+  },
+  render: () => (
+    <div className="bg-background p-3" style={{ height: 560 }}>
       <TaskStageBotsBoard />
     </div>
   )

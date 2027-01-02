@@ -25,7 +25,7 @@ In Bots view, a Borca-only panel covers the stage lanes. The upstream lanes stay
   - a ticking time in state of the current task's primary tab;
   - the number of visible tasks.
 - **Current task(s):**
-  - Every task in the lane that needs you is shown as a full card. Needs you means a permission prompt, a stall, or the Needs-you stage.
+  - Every task in the lane that needs you is shown as a full card. Needs you means a permission prompt, a stall, or the Needs-you stage. A Borca session on a prompt counts too; on Claude's folder-trust prompt its badge reads **Trust folder?** (docs/borca-rollout.md).
   - If none need you, the most recently active working task is shown.
   - If nothing is working, the most recently active task is shown.
   - Recency is the newest Herdr `status_ms` across the task's tabs.

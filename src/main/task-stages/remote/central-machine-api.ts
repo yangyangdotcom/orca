@@ -293,7 +293,11 @@ export class CentralMachineApi {
         continue
       }
       const found = findSessionOf(this.deps.store, r.project, r.id)
-      if (found?.machine === scope.machine) {
+      // Open sessions of this machine only: the machines strip counts them.
+      if (
+        found?.machine === scope.machine &&
+        (found.status === 'starting' || found.status === 'running')
+      ) {
         accepted.push({ id: found.id, live })
       }
     }

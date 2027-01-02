@@ -383,7 +383,7 @@ describe('a satellite Borca with the central store', () => {
       live: { state: 'working', activity: 'Edit' }
     })
     expect(central.boardData()!.machines).toEqual([
-      { machine: 'mac-mini', lastSeenAt: clock, sessions: 1 }
+      { machine: 'mac-mini', lastSeenAt: clock, sessions: 1, online: true }
     ])
     // get on the central store answers with the reported state; the bot's CLI against it works.
     const got = await cli(['session', 'get', session, '--as', 'vision'], { url: centralUrl() })

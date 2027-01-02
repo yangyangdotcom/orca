@@ -10,7 +10,7 @@ import type { StoreBoardData } from '../../../shared/task-stages/task-store/task
  * - the central store lists its satellites and when each last reported.
  */
 
-/** Matches the central store's REPORT_FRESH_MS: a satellite silent longer is offline. */
+/** Matches the central store's REPORT_FRESH_MS: a satellite silent longer is offline (fallback). */
 const MACHINE_FRESH_MS = 30_000
 
 function clock(at: number): string {
@@ -72,7 +72,9 @@ export function BorcaStoreSource({
   return (
     <span data-task-stages-store-machines="" className="flex flex-wrap items-center gap-1">
       {machines.map((m) => {
-        const offline = now - m.lastSeenAt > MACHINE_FRESH_MS
+        // The central store decides (it republishes when a machine goes silent); the time check
+        // only covers data without that field.
+        const offline = m.online !== undefined ? !m.online : now - m.lastSeenAt > MACHINE_FRESH_MS
         return (
           <span
             key={m.machine}

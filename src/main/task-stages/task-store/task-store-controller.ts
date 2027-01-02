@@ -89,7 +89,12 @@ export class TaskStoreController {
   private centralError: string | null = null
 
   constructor(private readonly deps: TaskStoreControllerDeps) {
-    this.remoteLive = new RemoteLiveBoard(deps.now)
+    // A satellite's report changes the board too: publish it (docs/borca-rollout.md).
+    this.remoteLive = new RemoteLiveBoard(deps.now, () => {
+      if (this.running) {
+        this.deps.onChange()
+      }
+    })
   }
 
   /** Any session's live state here: this process's tracker, then a satellite's report. */
@@ -352,5 +357,6 @@ export class TaskStoreController {
 
   async stop(): Promise<void> {
     await this.sync(null)
+    this.remoteLive.dispose()
   }
 }

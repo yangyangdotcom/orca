@@ -1,4 +1,4 @@
-import type { HerdrTabSummary, SessionRole, SessionState } from '../task-stages-types'
+import type { HerdrTabSummary, SessionRole, SessionState, TaskFlag } from '../task-stages-types'
 import type { StoreBoardTask } from '../task-store/task-store-board'
 import type { BorcaSessionLiveState } from './borca-session-gate'
 
@@ -64,4 +64,34 @@ export function borcaSessionTabs(task: Pick<StoreBoardTask, 'sessions'>): HerdrT
     ...(s.live.stateSince !== null ? { stateSince: s.live.stateSince } : {}),
     borca: { session: s.id, state: s.live.state, ...(s.machine ? { machine: s.machine } : {}) }
   }))
+}
+
+/**
+ * The card flag a store task's Borca sessions raise: any session blocked on Ben (a prompt, the
+ * trust dialog, a usage limit, an account or error screen) is a `permission` flag, so the card and
+ * its lane read Needs you on the desktop and the phone alike. When every blocked session is on
+ * Claude's folder-trust dialog the flag says so, and the badge reads "Trust folder?".
+ */
+export function borcaSessionsFlag(
+  sessions: readonly { live: { state: BorcaSessionLiveState } }[] | undefined
+): TaskFlag {
+  const blocked = (sessions ?? []).filter((s) => sessionStateOfBorca(s.live.state) === 'permission')
+  if (blocked.length === 0) {
+    return null
+  }
+  return blocked.every((s) => s.live.state === 'trust')
+    ? { kind: 'permission', trust: true }
+    : { kind: 'permission' }
+}
+
+/**
+ * The state word of a card's live line: Borca's exact `trust` for a session on the folder-trust
+ * prompt (its coarse state is `permission`), else the coarse state as before.
+ */
+export function liveStateWord(
+  tabs: readonly Pick<HerdrTabSummary, 'tab' | 'borca'>[],
+  progress: { tab: string | null; state: SessionState | null }
+): string | null {
+  const tab = progress.tab === null ? undefined : tabs.find((t) => t.tab === progress.tab)
+  return tab?.borca?.state === 'trust' ? 'trust' : progress.state
 }

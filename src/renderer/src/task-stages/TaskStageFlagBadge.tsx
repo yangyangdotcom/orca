@@ -25,7 +25,9 @@ export function TaskStageFlagBadge({
   }
   const flagLabel =
     flag?.kind === 'permission'
-      ? t('taskStages.flag.permission', 'Needs permission')
+      ? flag.trust
+        ? t('taskStages.flag.trust', 'Trust folder?')
+        : t('taskStages.flag.permission', 'Needs permission')
       : flag?.kind === 'stalled'
         ? t('taskStages.flag.stalled', 'Stalled {{minutes}}m', { minutes: flag.minutes ?? 0 })
         : flag?.kind === 'offline'

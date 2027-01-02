@@ -11,7 +11,10 @@ import {
   type StoreBoardTask,
   type StoreHistoryEntry
 } from '#shared/task-stages/task-store/task-store-board'
-import { borcaSessionTabs } from '#shared/task-stages/sessions/borca-session-tabs'
+import {
+  borcaSessionTabs,
+  borcaSessionsFlag
+} from '#shared/task-stages/sessions/borca-session-tabs'
 import type { SessionState, TaskFlag } from '#shared/task-stages/task-stages-types'
 import type { WebBoardCard } from './web-board-model'
 
@@ -96,7 +99,8 @@ export function webStoreCards(
     const sources = [...new Set(matched.map((m) => m.card))]
     const tabs = matched.map((m) => m.tab)
     const sessions = webSessions(task)
-    const flag = worstFlag(sources)
+    // A blocked Borca session flags the card like a Herdr prompt does (trust: "Trust folder?").
+    const flag = worstFlag(sources) ?? borcaSessionsFlag(task.sessions)
     const stage = storeTaskShownStage(task)
     const attention =
       flag?.kind === 'permission' ||

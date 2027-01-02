@@ -158,7 +158,15 @@ export type ProjectClaudeAccountResult = { ok: boolean; error?: string }
 /** A board worktree the renderer asks main to read checklists for. */
 export type TaskStagesWorktreeRef = { id: string; path: string; name: string }
 
-export type TaskFlag = { kind: 'permission' | 'stalled' | 'offline'; minutes?: number } | null
+export type TaskFlag = {
+  kind: 'permission' | 'stalled' | 'offline'
+  minutes?: number
+  /**
+   * Borca: every prompt behind this `permission` flag is Claude's "Trust this folder?" dialog
+   * (docs/borca-rollout.md, "Trust prompt"), so the badge reads "Trust folder?".
+   */
+  trust?: true
+} | null
 
 export function isTaskStage(value: unknown): value is TaskStage {
   return typeof value === 'string' && (TASK_STAGES as readonly string[]).includes(value)

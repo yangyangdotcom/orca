@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
 import { splitTaskKey } from '#shared/task-stages/task-stages-bot-board'
 import { cardLiveProgress, formatElapsed } from '#shared/task-stages/task-stages-live-progress'
+import { liveStateWord } from '#shared/task-stages/sessions/borca-session-tabs'
 import type { TaskStage } from '#shared/task-stages/task-stages-types'
 import { HerdrTaskCard } from './HerdrTaskCard'
 import { TaskStageFlagBadge } from './TaskStageFlagBadge'
@@ -75,7 +76,7 @@ export function BotTaskRow({ card }: { card: TaskStageCardModel }): React.JSX.El
       <span className="shrink-0 text-muted-foreground">{stageLabel(card.stage)}</span>
       {progress.state ? (
         <span className="shrink-0 text-muted-foreground">
-          {progress.state} <Since since={progress.since} />
+          {liveStateWord(card.tabs, progress)} <Since since={progress.since} />
         </span>
       ) : null}
       {card.flag ? <TaskStageFlagBadge flag={card.flag} override={null} floating={false} /> : null}

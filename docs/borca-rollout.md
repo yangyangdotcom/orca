@@ -38,9 +38,19 @@ There is no second store and no local id: a satellite never writes tasks of its 
 
 ### Board on each machine
 
-- **DR4BFHS:** the store, all projects, sessions of every machine. A satellite's session shows its reported state; when the satellite stops reporting for 30 s it shows **offline** with its last state ("mac-mini offline; last working"), never idle or finished. The header lists each satellite: `mac-mini ● 1 session(s)` or `macbook offline since <time>`.
+- **DR4BFHS:** the store, all projects, sessions of every machine. A satellite's session shows its reported state; when the satellite stops reporting for 30 s it shows **offline** with its last state ("mac-mini offline; last working"), never idle or finished. The header lists each satellite: `mac-mini ● 1 session(s)` (its open sessions in the last report) or `macbook offline since <time>`.
+  - Since borca.14 a satellite's report **republishes the board** when it changes something (a session appears, leaves or changes state, a machine is seen for the first time or again), and once more when a silent machine passes the 30 s mark. The central store decides online/offline (`machines[].online`). Before, the board only moved on a Herdr change, a store write or a local session change, which caused the 2 Jan rollout bug below.
 - **Satellites:** a **read-only mirror** of the projects that machine serves (mac-mini: zhy; MacBook: Duricor, Ditlo, Whippets). Header: "Mirror of the central store (<url>), read-only · synced <time>", amber "stale since <time>" while DR4BFHS is away. **+ New task**, **Mark done** and **Assign to bot** are off on a mirror. Jump and Reply still work for sessions running on that machine.
-- **Phone board:** store cards list their Borca sessions (title, **Borca** badge, exact live state, machine), read-only. A session on a prompt (trust included) puts the card in Needs you.
+- **Phone board:** store cards list their Borca sessions (title, **Borca** badge, exact live state, machine), read-only. A session on a prompt (trust included) puts the card and its bot lane in Needs you, with the same badge as the desktop.
+- **Badge:** a store card with a Borca session on a prompt shows **Needs permission**; when every blocked session is on the folder-trust prompt it shows **Trust folder?** instead (desktop card, compact row and phone card), and the card's live line says `trust 1m 30s`.
+
+### The 2 Jan 2027 board bug (fixed in borca.14)
+
+Seen on DR4BFHS during the rollout: the MacBook started `DIT-56-s1` for @ditlo, Claude waited on its trust prompt, the Stages view listed the session, but the Bots view showed DIT-56 at the bottom of an **Idle** @Ditlo lane (session state `unknown`), and the header said `macbook ● 0 session(s)`.
+
+Root cause: the central Borca published its board only when the Herdr poll produced a different snapshot, a store write happened, or a session running on DR4BFHS itself changed. A satellite's live report (`POST /v1/machine/live`) updated the central store's in-memory live states (`RemoteLiveBoard`) without publishing. The last publish was the session record's own write (terminal, `running`), made a moment **before** the MacBook's first report about that session, so the board kept "no live state yet" (`unknown`: not working, not needing Ben, no time, so sorted last and the lane Idle) and the machine's previous report (0 sessions). With no Herdr change afterwards, it never moved. The data path itself (reserve, record machine, report, acceptance) was correct.
+
+Fix: `RemoteLiveBoard` asks the controller to publish when a report changes what the board shows and when a machine goes offline; closed sessions are not counted; the pill uses the central store's `online`. Regression test: `src/cli/borca-tasks/borca-satellite-board.test.ts` (real central store + real MacBook satellite + @ditlo's CLI, the published board through the desktop Bots view and the phone board; it fails without the fix with the lane `idle`).
 
 ### Trust prompt
 

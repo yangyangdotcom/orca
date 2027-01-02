@@ -9,7 +9,10 @@ import {
   type StoreTaskTabs
 } from '#shared/task-stages/task-store/task-store-board'
 import type { TaskFlag, TaskStageTaskSnapshot } from '#shared/task-stages/task-stages-types'
-import { borcaSessionTabs } from '#shared/task-stages/sessions/borca-session-tabs'
+import {
+  borcaSessionTabs,
+  borcaSessionsFlag
+} from '#shared/task-stages/sessions/borca-session-tabs'
 import { herdrBoardCards } from './bots-board-model'
 import { visibleHerdrCards, type BoardHiddenCards } from './board-hide-finished-model'
 import type { ResolvedStageIds, TaskStageCardModel } from './task-stage-card-model'
@@ -54,9 +57,7 @@ function storeCard(
   // Borca-managed sessions (docs/borca-terminals-pilot.md) sit beside the linked Herdr tabs.
   const borcaTabs = borcaSessionTabs(task)
   const tabs = [...borcaTabs, ...match.tabs.map((t) => t.tab)]
-  const borcaFlag: TaskFlag = borcaTabs.some((t) => t.state === 'permission')
-    ? { kind: 'permission' }
-    : null
+  const borcaFlag = borcaSessionsFlag(task.sessions)
   const withRepo = sources.find((c) => c.repo)
   const withPr = sources.find((c) => c.pr)
   const stage = storeTaskShownStage(task)
